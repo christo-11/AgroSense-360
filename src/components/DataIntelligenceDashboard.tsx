@@ -3,7 +3,9 @@ import {
   Activity,
   Database,
   FileCheck2,
+  Info,
   MapPinned,
+  RefreshCw,
   ShieldAlert,
   Sprout,
   ThermometerSun,
@@ -19,6 +21,8 @@ import {
   type DataSourceSummary,
   type TrainingEligibilityResponse,
 } from "../api";
+
+const LOCAL_FARMER_MODE = import.meta.env.MODE !== "test" && import.meta.env.VITE_LOCAL_FARMER_MODE === "true";
 
 function statusLabel(status: string) {
   const labels: Record<string, string> = {
@@ -94,7 +98,83 @@ function LoadingPanel() {
   );
 }
 
+function LocalCatalogueIntelligence() {
+  const [catalogue, setCatalogue] = useState<CatalogueCompletenessResponse | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setCatalogue(await api.dataIntelligenceCatalogue());
+    } catch (reason) {
+      setError(loadErrorMessage(reason));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  return (
+    <section className="di-dashboard" aria-label="Local agricultural catalogue coverage">
+      <div className="di-toolbar">
+        <div>
+          <p className="di-kicker">LOCAL SQLITE CATALOGUE</p>
+          <p className="di-intro">Coverage counts come from the local crop profiles and district associations. Reference data is informational, not a crop suitability recommendation.</p>
+        </div>
+        <button className="button button-secondary" type="button" onClick={() => void refresh()} disabled={loading}>
+          <RefreshCw size={15} className={loading ? "spin" : ""} />
+          {loading ? "Refreshing" : "Refresh"}
+        </button>
+      </div>
+      <div className="di-info" role="note">
+        <Info size={18} />
+        <span>ERA5-Land archives are not present locally. Historical weather archive coverage is informational and does not affect the SQLite crop catalogue or live Open-Meteo weather.</span>
+      </div>
+      {error && <div className="di-error" role="alert"><strong>Catalogue coverage is unavailable.</strong><span>{error}</span></div>}
+      {loading && !catalogue ? (
+        <LoadingPanel />
+      ) : catalogue ? (
+        <section className="di-panel">
+          <div className="di-panel-heading">
+            <div><p className="di-kicker">ACTIVE FARMER DATA</p><h2>Districts and crop profiles</h2></div>
+            <Sprout size={19} />
+          </div>
+          <div className="di-coverage-grid">
+            <div><strong>{catalogue.districts_total}</strong><span>Kerala districts</span></div>
+            <div><strong>{catalogue.crops_total}</strong><span>Catalogue crops</span></div>
+            <div><strong>{catalogue.verified_crop_profiles}</strong><span>Verified reference profiles</span></div>
+            <div><strong>{catalogue.district_crop_associations_total}</strong><span>District-crop records</span></div>
+          </div>
+          <ul className="di-facts">
+            <li>{catalogue.crop_categories_total} crop categories</li>
+            <li>{catalogue.districts_with_suitability} districts have recorded crop associations</li>
+            <li>Profile records cover {catalogue.crop_profile_coverage_percent ?? 0}% of catalogue crops</li>
+            <li>District association coverage: {catalogue.district_suitability_coverage_percent ?? 0}%</li>
+          </ul>
+        </section>
+      ) : !error ? (
+        <p className="di-empty">Catalogue coverage has not been loaded yet.</p>
+      ) : null}
+      <details className="di-governance-audit">
+        <summary>Governance audit notes</summary>
+        <p>Legacy CDS request provenance, archive integrity and version checks describe historical ERA5 acquisition records. They are separate from the active SQLite catalogue and are not used to create crop profiles or district associations.</p>
+      </details>
+    </section>
+  );
+}
+
 export default function DataIntelligenceDashboard() {
+  const hasLocalSession = typeof sessionStorage !== "undefined"
+    && Boolean(sessionStorage.getItem("agrosense_local_token"));
+  return LOCAL_FARMER_MODE || hasLocalSession
+    ? <LocalCatalogueIntelligence />
+    : <EvidenceDataIntelligenceDashboard />;
+}
+
+function EvidenceDataIntelligenceDashboard() {
   const [summary, setSummary] = useState<DataIntelligenceSummary | null>(null);
   const [sources, setSources] = useState<DataSourceSummary[]>([]);
   const [acquisitions, setAcquisitions] = useState<DataSourceAcquisition[]>([]);
@@ -173,6 +253,10 @@ export default function DataIntelligenceDashboard() {
     ...(summary?.validation_warnings ?? summary?.metadata_warnings ?? []),
     ...acquisitionWarnings,
   ])];
+  const archiveNotices = validationWarnings.filter((warning) =>
+    warning.toLowerCase().includes("archive") && warning.toLowerCase().includes("missing"),
+  );
+  const visibleWarnings = validationWarnings.filter((warning) => !archiveNotices.includes(warning));
   const summaryWarningSet = new Set(validationWarnings);
   const acquisitionStatusRows = Object.entries(summary?.acquisition_status_counts ?? {})
     .filter(([, count]) => Number.isFinite(count) && count > 0)
@@ -201,7 +285,13 @@ export default function DataIntelligenceDashboard() {
           <span>{errors.join(" ")}</span>
         </div>
       )}
-      {validationWarnings.map((warning) => (
+      {archiveNotices.length > 0 && (
+        <div className="di-info" role="note">
+          <Info size={18} />
+          <span>ERA5-Land archive is not present locally. Historical weather archive coverage is informational and does not affect the SQLite crop catalogue.</span>
+        </div>
+      )}
+      {visibleWarnings.map((warning) => (
         <div className="di-warning" role="note" key={warning}>
           <ShieldAlert size={18} />
           <span>{warning}</span>

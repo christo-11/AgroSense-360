@@ -1,4 +1,5 @@
-const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
+const LOCAL_API_MODE = import.meta.env.MODE !== "test" && import.meta.env.VITE_LOCAL_FARMER_MODE === "true";
 
 export type Integration = {
   configured: boolean;
@@ -136,6 +137,189 @@ export type MarketPricesResponse = {
   cached_for_seconds: number;
 };
 
+export type FarmerPlot = {
+  id: string;
+  crop: string;
+  planted_date: string;
+  area: number;
+  area_unit: "acres" | "hectares";
+  row_info: string;
+  grid_slot: number;
+  created_at: string;
+  district?: string | null;
+  block_name?: string | null;
+  panchayath?: string | null;
+  soil_type?: SoilType | null;
+  soil_ph?: number | null;
+  soil_notes?: string | null;
+};
+
+export type SoilType =
+  | "coastal_sandy"
+  | "laterite"
+  | "alluvial"
+  | "loamy"
+  | "wetland_clay"
+  | "unknown";
+
+export type SoilAnalysisResponse = {
+  input_kind: "soil_health_card" | "soil_photo" | "unclear";
+  soil_type: SoilType;
+  soil_ph: number | null;
+  nitrogen_note: string | null;
+  phosphorus_note: string | null;
+  potassium_note: string | null;
+  organic_carbon_note: string | null;
+  confidence_note: string;
+  requires_review: boolean;
+  analysis_mode: "gemini_vision" | "unavailable";
+};
+
+export type SoilCropMatch = {
+  crop: string;
+  fit_level: "best_fit" | "moderate" | "needs_amendment";
+  reason: string;
+};
+
+export type SoilRecommendationResponse = {
+  recommended_crops: string[];
+  recommendation_note: string;
+  crop_matches: SoilCropMatch[];
+};
+
+export type WorkspaceBackup = {
+  schema_version: 1;
+  exported_at: string;
+  settings: {
+    storage: "local SQLite";
+    scope: "plot records only";
+  };
+  plots: FarmerPlot[];
+};
+
+export type SprayWindow = {
+  status: "safe" | "caution" | "delay" | "unavailable";
+  note: string;
+};
+
+export type LocalAccount = {
+  id: string;
+  name: string;
+  email: string;
+  role: "admin" | "farmer";
+  district: string;
+  created_at: string;
+};
+
+export type LocalCropInput = {
+  common_name: string;
+  category_id: string;
+  scientific_name: string | null;
+  temperature_min_celsius: number | null;
+  temperature_max_celsius: number | null;
+  rainfall_min_mm_year: number | null;
+  rainfall_max_mm_year: number | null;
+};
+
+export type FarmerWeatherResponse = {
+  district: string;
+  latitude: number;
+  longitude: number;
+  provider: string;
+  source_url: string;
+  attribution: string;
+  mode: "live" | "unavailable";
+  current: {
+    temperature_c: number | null;
+    humidity_percent: number | null;
+    rainfall_mm: number | null;
+    wind_speed_kmh: number | null;
+  };
+  forecast: Array<{
+    date: string;
+    temperature_max_c: number;
+    temperature_min_c: number;
+    rainfall_mm: number;
+    wind_speed_max_kmh: number;
+  }>;
+  last_updated: string | null;
+  cached: boolean;
+  message: string | null;
+  plant_health: Array<{ plot_id: string; score: number | null; status: string }>;
+  alerts: Array<{ plot_id: string; message: string; level: string }>;
+  spray_status?: SprayWindow["status"];
+  spray_note?: string;
+};
+
+export type FarmerMarketRatesResponse = {
+  provider: string;
+  source_url: string;
+  district: string;
+  currency: string;
+  price_unit: string;
+  last_updated: string;
+  rate_label: string;
+  notice: string;
+  cached: boolean;
+  records: Array<{
+    crop: string;
+    market: string;
+    district: string;
+    rate_per_kg: number;
+    rate_per_quintal: number;
+    trend: "up" | "down" | "stable" | "unknown";
+    trend_basis: string;
+    last_updated: string;
+    rate_label: string;
+  }>;
+};
+
+export type ApplicationStep = {
+  step: number;
+  timing: "morning" | "evening" | "morning_or_evening" | "as_needed";
+  instruction: string;
+};
+
+export type BioFertilizerPlan = {
+  primary_biofertilizers: string[];
+  exact_dosage: string;
+  application_steps: ApplicationStep[];
+  agronomic_note: string;
+};
+
+export type LeafScanPrediction = {
+  disease_key: string;
+  plant_name: string | null;
+  disease_name: string;
+  confidence: number;
+};
+
+export type LeafScanResponse = {
+  analysis_mode: "model" | "color_fallback" | "gemini_vision";
+  identification_source:
+    | "clip_and_disease_model"
+    | "clip_only"
+    | "disease_model_only"
+    | "color_fallback"
+    | "gemini_vision";
+  status: "healthy" | "diseased" | "uncertain" | "fallback";
+  is_uncertain: boolean;
+  is_calibrated: boolean;
+  disease_key: string;
+  plant_name: string | null;
+  plant_part: "leaf" | "fruit" | "stem" | "whole_plant" | "unknown" | null;
+  disease_name: string;
+  visible_symptoms: string | null;
+  confidence: number;
+  health_percentage: number | null;
+  message: string | null;
+  top_predictions: LeafScanPrediction[];
+  biofertilizer_plan: BioFertilizerPlan | null;
+  spray_window?: SprayWindow | null;
+};
+
+export type CropDiagnosis = LeafScanResponse;
+
 export type MonthlyClimateResponse = {
   provider: string;
   source_url: string;
@@ -204,6 +388,30 @@ export type ResearchCitation = {
   filename: string;
   page: number;
   citation: string;
+};
+
+export type LocalCopilotResponse = {
+  answer: string;
+  sources: string[];
+  mode: "local-sqlite";
+  district: string;
+};
+
+export type LocalResearchDocument = ResearchDocument & {
+  size_bytes: number;
+};
+
+export type LocalResearchCitation = {
+  source: string;
+  excerpt: string;
+  page: number;
+  document_id: string | null;
+};
+
+export type LocalResearchResponse = {
+  answer: string;
+  citations: LocalResearchCitation[];
+  mode: "local-sqlite";
 };
 
 export type ResearchModelStatus = {
@@ -457,12 +665,22 @@ function token() {
   return sessionStorage.getItem("agrosense_token");
 }
 
+function localToken() {
+  return sessionStorage.getItem("agrosense_local_token");
+}
+
+function localApiMode() {
+  return LOCAL_API_MODE || Boolean(localToken());
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (typeof init.body === "string" && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const authToken = token();
+  const authToken = path === "/api/auth/me" || path.startsWith("/api/admin/")
+    ? localToken()
+    : token();
   if (authToken) headers.set("Authorization", `Bearer ${authToken}`);
   const response = await fetch(`${API_URL}${path}`, { ...init, headers });
   if (!response.ok) {
@@ -480,6 +698,75 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  farmerHealth: () => request<{ status: string }>("/api/health"),
+  farmerPlots: () => request<FarmerPlot[]>("/api/plots"),
+  analyzeSoil: (file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<SoilAnalysisResponse>("/api/soil/analyze", {
+      method: "POST",
+      body,
+    });
+  },
+  recommendSoilCrops: (recommendation: {
+    district: string;
+    block_name: string | null;
+    panchayath: string | null;
+    soil_type: SoilType | null;
+    soil_ph: number | null;
+    language: "en" | "ml";
+  }) =>
+    request<SoilRecommendationResponse>("/api/soil/recommend", {
+      method: "POST",
+      body: JSON.stringify(recommendation),
+    }),
+  exportWorkspaceBackup: () => request<WorkspaceBackup>("/api/workspace/backup"),
+  restoreWorkspaceBackup: (file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<{ restored: number; message: string }>("/api/workspace/restore", {
+      method: "POST",
+      body,
+    });
+  },
+  createFarmerPlot: (plot: Omit<FarmerPlot, "id" | "grid_slot" | "created_at">) =>
+    request<FarmerPlot>("/api/plots", { method: "POST", body: JSON.stringify(plot) }),
+  deleteFarmerPlot: (plotId: string) =>
+    request<void>(`/api/plots/${encodeURIComponent(plotId)}`, { method: "DELETE" }),
+  farmerWeather: (district: string) =>
+    request<FarmerWeatherResponse>(`/api/weather?${new URLSearchParams({ district })}`),
+  farmerMarketRates: (district: string) =>
+    request<FarmerMarketRatesResponse>(`/api/market-rates?${new URLSearchParams({ district })}`),
+  askLocalCopilot: (question: string, district?: string, language: "en" | "ml" = "en") =>
+    request<LocalCopilotResponse>("/api/copilot/ask", {
+      method: "POST",
+      body: JSON.stringify({ question, district, language }),
+    }),
+  localResearchDocuments: (search = "") => {
+    const params = new URLSearchParams({ limit: "100", offset: "0" });
+    if (search.trim()) params.set("search", search.trim());
+    return request<{ items: LocalResearchDocument[]; total: number; limit: number; offset: number }>(
+      `/api/research/docs?${params}`,
+    );
+  },
+  uploadLocalResearchDocument: (file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<LocalResearchDocument>("/api/research/docs", { method: "POST", body });
+  },
+  deleteLocalResearchDocument: (documentId: string) =>
+    request<void>(`/api/research/docs/${encodeURIComponent(documentId)}`, { method: "DELETE" }),
+  askLocalResearch: (query: string, limit = 3, language: "en" | "ml" = "en") =>
+    request<LocalResearchResponse>("/api/research/ask", {
+      method: "POST",
+      body: JSON.stringify({ query, limit, language }),
+    }),
+  diagnoseCrop: (file: File, district = "Ernakulam") => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("district", district);
+    return request<CropDiagnosis>("/api/diagnose", { method: "POST", body });
+  },
   status: () => request<PlatformStatus>("/api/v1/status"),
   adminSummary: () => request<AdminSummary>("/api/v1/admin/summary"),
   historicalWeather: (latitude: number, longitude: number, startDate: string, endDate: string) => {
@@ -572,34 +859,44 @@ export const api = {
     ),
   dataIntelligenceCatalogue: () =>
     request<CatalogueCompletenessResponse>(
-      "/api/v1/data-intelligence/catalogue-completeness",
+      localApiMode()
+        ? "/api/data-intelligence/catalogue-completeness"
+        : "/api/v1/data-intelligence/catalogue-completeness",
     ),
   dataIntelligenceProvenance: (limit = 50, offset = 0) =>
     request<Page<DataProvenanceItem>>(
       `/api/v1/data-intelligence/provenance?limit=${limit}&offset=${offset}`,
     ),
   districts: (limit = 50, offset = 0) =>
-    request<Page<District>>(`/api/v1/districts?limit=${limit}&offset=${offset}`),
+    request<Page<District>>(`${localApiMode() ? "/api/catalogue/districts" : "/api/v1/districts"}?limit=${limit}&offset=${offset}`),
   cropCategories: (limit = 50, offset = 0) =>
-    request<Page<CropCategory>>(`/api/v1/crop-categories?limit=${limit}&offset=${offset}`),
+    request<Page<CropCategory>>(`${localApiMode() ? "/api/catalogue/crop-categories" : "/api/v1/crop-categories"}?limit=${limit}&offset=${offset}`),
   crops: (filters: { categoryId?: string; search?: string; limit?: number; offset?: number } = {}) => {
     const params = new URLSearchParams();
     if (filters.categoryId) params.set("category_id", filters.categoryId);
     if (filters.search?.trim()) params.set("search", filters.search.trim());
     params.set("limit", String(filters.limit ?? 50));
     params.set("offset", String(filters.offset ?? 0));
-    return request<Page<Crop>>(`/api/v1/crops?${params.toString()}`);
+    return request<Page<Crop>>(`${localApiMode() ? "/api/catalogue/crops" : "/api/v1/crops"}?${params.toString()}`);
   },
-  crop: (cropId: string) => request<Crop>(`/api/v1/crops/${encodeURIComponent(cropId)}`),
+  localCrops: (filters: { categoryId?: string; search?: string; limit?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (filters.categoryId) params.set("category_id", filters.categoryId);
+    if (filters.search?.trim()) params.set("search", filters.search.trim());
+    params.set("limit", String(filters.limit ?? 50));
+    params.set("offset", String(filters.offset ?? 0));
+    return request<Page<Crop>>(`/api/catalogue/crops?${params.toString()}`);
+  },
+  crop: (cropId: string) => request<Crop>(`${localApiMode() ? "/api/catalogue/crops" : "/api/v1/crops"}/${encodeURIComponent(cropId)}`),
   cropProfile: (cropId: string) =>
-    request<CropProfile>(`/api/v1/crops/${encodeURIComponent(cropId)}/profile`),
+    request<CropProfile>(`${localApiMode() ? "/api/catalogue/crops" : "/api/v1/crops"}/${encodeURIComponent(cropId)}/profile`),
   cropVarieties: (cropId: string, limit = 50, offset = 0) =>
     request<Page<CropVariety>>(
-      `/api/v1/crops/${encodeURIComponent(cropId)}/varieties?limit=${limit}&offset=${offset}`,
+      `${localApiMode() ? "/api/catalogue/crops" : "/api/v1/crops"}/${encodeURIComponent(cropId)}/varieties?limit=${limit}&offset=${offset}`,
     ),
   districtCrops: (districtId: string, limit = 50, offset = 0) =>
     request<Page<DistrictCropAssociation>>(
-      `/api/v1/districts/${encodeURIComponent(districtId)}/crops?limit=${limit}&offset=${offset}`,
+      `${localApiMode() ? "/api/catalogue/districts" : "/api/v1/districts"}/${encodeURIComponent(districtId)}/crops?limit=${limit}&offset=${offset}`,
     ),
   farms: () => request<Farm[]>("/api/v1/farms"),
   farm: (farmId: string) => request<Farm>(`/api/v1/farms/${encodeURIComponent(farmId)}`),
@@ -673,5 +970,33 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ email, password }),
     }),
+  localSignIn: async (email: string, password: string) => {
+    const result = await request<{ access_token: string; user: LocalAccount }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    });
+    sessionStorage.setItem("agrosense_local_token", result.access_token);
+    return result.user;
+  },
+  localRegister: async (name: string, email: string, password: string, district: string) => {
+    const result = await request<{ access_token: string; user: LocalAccount }>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ name, email, password, district }),
+    });
+    sessionStorage.setItem("agrosense_local_token", result.access_token);
+    return result.user;
+  },
+  localCurrentUser: () => request<LocalAccount>("/api/auth/me"),
+  localAdminUsers: () => request<LocalAccount[]>("/api/admin/users"),
+  localCreateCrop: (crop: LocalCropInput) =>
+    request<Crop>("/api/admin/crops", { method: "POST", body: JSON.stringify(crop) }),
+  localUpdateCrop: (cropId: string, crop: LocalCropInput) =>
+    request<Crop>(`/api/admin/crops/${encodeURIComponent(cropId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(crop),
+    }),
+  localDeleteCrop: (cropId: string) =>
+    request<void>(`/api/admin/crops/${encodeURIComponent(cropId)}`, { method: "DELETE" }),
+  localSignOut: () => sessionStorage.removeItem("agrosense_local_token"),
   signOut: () => sessionStorage.removeItem("agrosense_token"),
 };

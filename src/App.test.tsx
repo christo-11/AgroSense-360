@@ -29,6 +29,19 @@ vi.mock("./components/DataIntelligenceDashboard", () => ({ default: () => null }
 vi.mock("./components/MarketWorkspace", () => ({ default: () => <div>Market price filters</div> }));
 vi.mock("./components/AdminWorkspace", () => ({ default: () => <h2>Admin dashboard</h2> }));
 vi.mock("./components/FarmTwin", () => ({ default: () => null }));
+vi.mock("./components/LocalCopilotWorkspace", () => ({ default: () => <div>Local SQLite copilot</div> }));
+vi.mock("./components/LocalResearchWorkspace", () => ({ default: () => <div>Local SQLite research library</div> }));
+vi.mock("./components/FarmerDashboard", () => ({
+  default: () => null,
+  LocalOverviewWorkspace: ({ onOpenField }: { onOpenField: () => void }) => (
+    <div>
+      <div>Local SQLite overview</div>
+      <button onClick={onOpenField}>Open 3D field</button>
+    </div>
+  ),
+  CropHealthWorkspace: () => <div>Local crop health workspace</div>,
+  FieldIntelligenceWorkspace: () => <div>Local field intelligence workspace</div>,
+}));
 vi.mock("./components/PortfolioDemo", () => ({
   PortfolioDataSources: () => null,
   PortfolioLanding: () => null,
@@ -121,6 +134,36 @@ describe("App navigation", () => {
 
     expect(await screen.findByText("Market price filters")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Markets" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("routes a saved local session to the SQLite-backed health and field workspaces", async () => {
+    sessionStorage.setItem("agrosense_token", "test-token");
+    sessionStorage.setItem("agrosense_local_token", "local-test-token");
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Main navigation" });
+
+    expect(await screen.findByText("Local SQLite overview")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open 3D field" }));
+    expect(await screen.findByText("Local field intelligence workspace")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Crop health" }));
+    expect(await screen.findByText("Local crop health workspace")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Field intelligence" }));
+    expect(await screen.findByText("Local field intelligence workspace")).toBeTruthy();
+  });
+
+  it("routes local sessions to Copilot and Research without an additional sign-in gate", async () => {
+    sessionStorage.setItem("agrosense_token", "test-token");
+    sessionStorage.setItem("agrosense_local_token", "local-test-token");
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Main navigation" });
+
+    fireEvent.click(screen.getByRole("button", { name: "AI copilot" }));
+    expect(await screen.findByText("Local SQLite copilot")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Research assistant" }));
+    expect(await screen.findByText("Local SQLite research library")).toBeTruthy();
   });
 
   it("shows the admin dashboard only when the server confirms allowlisted access", async () => {

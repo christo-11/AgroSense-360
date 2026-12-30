@@ -204,8 +204,8 @@ export default function CropExplorer() {
       <div className="catalog-heading">
         <div>
           <div className="eyebrow"><span className="live-dot" /> KERALA AGRICULTURAL MASTER CATALOGUE</div>
-          <h2>Districts, crops & verified profiles</h2>
-          <p>Unverified profile fields and district associations are shown as pending, not as cultivation advice.</p>
+          <h2>Kerala districts, crops & weather ranges</h2>
+          <p>Verified reference profiles summarize Kerala cultivation guidance; confirm site-specific decisions with your local Krishi Bhavan.</p>
         </div>
         <label className="district-filter">
           <span>Explore a district</span>
@@ -288,6 +288,7 @@ export default function CropExplorer() {
                     {association.variety_name && <span>{association.variety_name}</span>}
                     <VerificationBadge status={association.verification_status} />
                     <small>{associationLabel(association)}</small>
+                    {association.notes && <small>{association.notes}</small>}
                     <SourceReferences sources={association.sources} />
                   </li>
                 ))}
@@ -311,8 +312,8 @@ export default function CropExplorer() {
           </header>
           <p className="profile-updated">Profile last updated: {new Date(profile.last_updated_at).toLocaleDateString()}</p>
           <div className="profile-grid">
-            <div><strong>Suitable temperature</strong><span>{rangeValue(profile.temperature_min_celsius, profile.temperature_max_celsius, "°C")}</span></div>
-            <div><strong>Annual rainfall</strong><span>{rangeValue(profile.rainfall_min_mm_year, profile.rainfall_max_mm_year, "mm/year")}</span></div>
+            <div><strong>Indicative temperature range</strong><span>{rangeValue(profile.temperature_min_celsius, profile.temperature_max_celsius, "°C")}</span></div>
+            <div><strong>Indicative annual rainfall</strong><span>{rangeValue(profile.rainfall_min_mm_year, profile.rainfall_max_mm_year, "mm/year")}</span></div>
             <div><strong>Soil type</strong><span>{profileValue(profile, "soil_type")}</span></div>
             <div><strong>Soil pH</strong><span>{rangeValue(profile.soil_ph_min, profile.soil_ph_max, "pH")}</span></div>
             <div><strong>Planting season</strong><span>{profileValue(profile, "planting_season")}</span></div>

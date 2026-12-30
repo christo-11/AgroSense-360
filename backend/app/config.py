@@ -1,4 +1,5 @@
 from functools import lru_cache
+import math
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,9 +19,17 @@ class Settings(BaseSettings):
     agmarknet_reuse_confirmed: bool = False
     agricultural_admin_emails: str = ""
     public_demo_mode: bool = False
+    local_demo_mode: bool = False
     open_meteo_noncommercial_enabled: bool = False
     ollama_base_url: str = ""
     ollama_model: str = ""
+    plant_disease_model_path: str = "linkanjarad/mobilenet_v2_1.0_224-plant-disease-identification"
+    plant_disease_temperature: float | None = None
+    plant_disease_confidence_threshold: float = 60.0
+    clip_model_path: str = "openai/clip-vit-base-patch32"
+    gemini_api_key: str | None = None
+    gemini_vision_model: str = "gemini-3.5-flash-lite"
+    gemini_timeout_seconds: float = 20.0
     research_document_dir: Path = Path(__file__).resolve().parents[2] / ".agrosense" / "research_documents"
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[2] / ".env",
@@ -50,6 +59,27 @@ class Settings(BaseSettings):
         secret = value.get_secret_value()
         if secret and (len(secret) < 32 or secret.lower().startswith("replace-with-")):
             raise ValueError("JWT_SECRET must be a non-placeholder secret of at least 32 characters.")
+        return value
+
+    @field_validator("plant_disease_temperature")
+    @classmethod
+    def validate_plant_disease_temperature(cls, value: float | None) -> float | None:
+        if value is not None and (not math.isfinite(value) or value <= 0):
+            raise ValueError("PLANT_DISEASE_TEMPERATURE must be a finite number greater than zero.")
+        return value
+
+    @field_validator("plant_disease_confidence_threshold")
+    @classmethod
+    def validate_plant_disease_confidence_threshold(cls, value: float) -> float:
+        if not math.isfinite(value) or not 0 <= value <= 100:
+            raise ValueError("PLANT_DISEASE_CONFIDENCE_THRESHOLD must be between 0 and 100.")
+        return value
+
+    @field_validator("gemini_timeout_seconds")
+    @classmethod
+    def validate_gemini_timeout_seconds(cls, value: float) -> float:
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError("GEMINI_TIMEOUT_SECONDS must be a finite number greater than zero.")
         return value
 
     @field_validator("frontend_origins")

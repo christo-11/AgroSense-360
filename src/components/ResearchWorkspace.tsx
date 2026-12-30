@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { BookOpen, FileText, Search, Trash2, Upload } from "lucide-react";
+import { BookOpen, FileText, Mic, Search, Trash2, Upload, Volume2 } from "lucide-react";
 import { api, type IdukkiPepperReadiness, type ResearchDocument, type ResearchModelStatus } from "../api";
+import { useLanguage } from "../i18n/LanguageContext";
+import { useVoiceAssistant } from "../hooks/useVoiceAssistant";
 
 type PredictionRow = {
   target?: string;
@@ -11,6 +13,7 @@ type PredictionRow = {
 };
 
 export default function ResearchWorkspace({ authenticated }: { authenticated: boolean }) {
+  const { t } = useLanguage();
   const [documents, setDocuments] = useState<ResearchDocument[]>([]);
   const [model, setModel] = useState<ResearchModelStatus | null>(null);
   const [history, setHistory] = useState<PredictionRow[]>([]);
@@ -37,6 +40,7 @@ export default function ResearchWorkspace({ authenticated }: { authenticated: bo
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [predictionValues, setPredictionValues] = useState<Record<string, string>>({});
   const [prediction, setPrediction] = useState("");
+  const voice = useVoiceAssistant();
 
   async function refreshPrivateData() {
     if (!authenticated) return;
@@ -253,10 +257,19 @@ export default function ResearchWorkspace({ authenticated }: { authenticated: bo
         <article className="panel glass-card research-panel">
           <div className="panel-heading"><div><h2>Search and ask</h2><p>Local lexical retrieval returns source excerpts with page citations.</p></div><Search size={19} /></div>
           <form className="research-query-form" onSubmit={(event) => void askResearch(event)}>
-            <label>Question or search terms<input required minLength={2} maxLength={500} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. rainfall and crop growth" /></label>
-            <button className="button button-primary" disabled={!query.trim() || searchLoading}>{searchLoading ? "Searching…" : "Search documents"}</button>
+            <label>{t("researchQuestion")}<input required minLength={2} maxLength={500} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("researchPlaceholder")} /></label>
+            <button className="button button-primary" disabled={!query.trim() || searchLoading}>{searchLoading ? t("searching") : t("searchFiles")}</button>
           </form>
-          {answer && <div className="research-answer"><h3>Retrieved evidence</h3><pre>{answer}</pre>{answerWarning && <p className="research-muted">{answerWarning}</p>}</div>}
+          {answer && <div className="research-answer"><h3>{t("localAnswerTitle")}</h3><pre>{answer}</pre>{answerWarning && <p className="research-muted">{answerWarning}</p>}</div>}
+          <div className="voice-controls">
+            <button className="button button-secondary" type="button" onClick={() => voice.listening ? voice.stopListening() : voice.startListening((transcript) => setQuery(transcript))}>
+              <Mic size={14} /> {voice.listening ? t("stopMicrophone") : t("microphone")}
+            </button>
+            <button className="button button-secondary" type="button" disabled={!answer && !voice.speaking} onClick={() => voice.speaking ? voice.stopSpeaking() : answer && voice.speak(answer)}>
+              <Volume2 size={14} /> {voice.speaking ? t("stop") : t("listen")}
+            </button>
+          </div>
+          {(voice.voiceError || voice.speechNote) && <p className={voice.voiceError ? "voice-note voice-error" : "voice-note"} role={voice.voiceError ? "alert" : "status"}>{voice.voiceError || voice.speechNote}</p>}
         </article>
       </div>
 

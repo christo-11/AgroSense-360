@@ -13,6 +13,7 @@ from app.agriculture import router as agriculture_router
 from app.config import get_settings
 from app.database import database_ready, get_db
 from app.data_intelligence import router as data_intelligence_router
+from app.farmer_workspace import initialize_workspace, router as farmer_workspace_router
 from app.integrations import integration_status, model_status
 from app.markets import router as markets_router
 from app.research import router as research_router
@@ -49,9 +50,16 @@ from app.security import (
     verify_password,
 )
 
+LOCAL_FRONTEND_ORIGINS = (
+    "http://localhost:5173",
+    "http://localhost:5174",
+    "http://localhost:5175",
+)
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    initialize_workspace()
     yield
 
 
@@ -63,7 +71,8 @@ app = FastAPI(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=get_settings().cors_origins,
+    allow_origins=list(dict.fromkeys([*get_settings().cors_origins, *LOCAL_FRONTEND_ORIGINS])),
+    allow_origin_regex=r"^http://127\.0\.0\.1(?::\d+)?$",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
@@ -73,11 +82,17 @@ app.include_router(data_intelligence_router)
 app.include_router(research_ml_router)
 app.include_router(weather_router)
 app.include_router(markets_router)
+app.include_router(farmer_workspace_router)
 app.include_router(research_router)
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/api/health")
+def api_health() -> dict[str, str]:
     return {"status": "ok"}
 
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { RefreshCw, TrendingUp } from "lucide-react";
-import { api, ApiError, type Crop, type District, type MarketPricesResponse } from "../api";
+import { RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
+import { api, ApiError, type Crop, type District, type FarmerMarketRatesResponse, type MarketPricesResponse } from "../api";
 
 type Props = {
   authenticated: boolean;
@@ -29,7 +29,7 @@ function marketErrorMessage(reason: unknown, fallback: string) {
   return reason instanceof ApiError ? reason.message : fallback;
 }
 
-export default function MarketWorkspace({
+function LegacyMarketWorkspace({
   authenticated,
   fixedCommodity,
   compact = false,
@@ -169,4 +169,114 @@ export default function MarketWorkspace({
       )}
     </section>
   );
+}
+
+const LOCAL_MARKET_MODE = import.meta.env.MODE !== "test" && import.meta.env.VITE_LOCAL_FARMER_MODE === "true";
+const LOCAL_MARKET_DISTRICTS = ["Ernakulam", "Idukki", "Wayanad", "Thrissur", "Kottayam"];
+
+function LocalMarketWorkspace({ fixedCommodity, compact = false }: Pick<Props, "fixedCommodity" | "compact">) {
+  const [crops, setCrops] = useState<Crop[]>([]);
+  const [commodity, setCommodity] = useState(fixedCommodity ?? "");
+  const [district, setDistrict] = useState("Ernakulam");
+  const [result, setResult] = useState<FarmerMarketRatesResponse | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void api.localCrops({ limit: 100 }).then((page) => {
+      if (active) setCrops(page.items);
+    }).catch((reason: unknown) => {
+      if (active) setError(marketErrorMessage(reason, "The local crop catalogue could not be loaded."));
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function loadPrices() {
+    setLoading(true);
+    setError("");
+    setResult(null);
+    try {
+      setResult(await api.farmerMarketRates(district));
+    } catch (reason) {
+      setError(marketErrorMessage(reason, "Cached market rates could not be loaded."));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void loadPrices(); }, [district]);
+
+  const records = (result?.records ?? []).filter((item) => !commodity || item.crop === commodity);
+  const bestByCrop = new Map<string, number>();
+  for (const record of records) {
+    bestByCrop.set(record.crop, Math.max(bestByCrop.get(record.crop) ?? 0, record.rate_per_kg));
+  }
+
+  return (
+    <section className={`market-workspace ${compact ? "market-workspace-compact" : ""}`}>
+      <div className="market-filters">
+        {!fixedCommodity ? (
+          <label>
+            Crop
+            <select value={commodity} onChange={(event) => setCommodity(event.target.value)}>
+              <option value="">All listed crops</option>
+              {crops.map((crop) => <option key={crop.id} value={crop.common_name}>{crop.common_name}</option>)}
+            </select>
+          </label>
+        ) : (
+          <div className="market-selected-crop"><span>Crop</span><strong>{fixedCommodity}</strong></div>
+        )}
+        <label>
+          Market district
+          <select value={district} onChange={(event) => setDistrict(event.target.value)}>
+            {LOCAL_MARKET_DISTRICTS.map((name) => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+        <button className="button button-secondary" type="button" onClick={() => void loadPrices()} disabled={loading}>
+          <RefreshCw size={14} className={loading ? "spin" : ""} />
+          {loading ? "Loading cached rates…" : "Refresh market rates"}
+        </button>
+      </div>
+      {loading && !result && <p className="market-state" role="status">Loading district reference rates…</p>}
+      {error && <p className="market-error" role="alert">{error}</p>}
+      {result && (
+        <>
+          <p className="market-attribution">
+            <strong>{result.rate_label}</strong> · {result.district} · Last updated {new Date(result.last_updated).toLocaleString()}
+            {" · "}<a href={result.source_url} target="_blank" rel="noreferrer">Source context</a>
+          </p>
+          <div className="farmer-table-wrap">
+            <table className="farmer-market-table">
+              <thead><tr><th>Crop</th><th>Nearby market</th><th>₹ / kg</th><th>₹ / quintal</th><th>Trend</th></tr></thead>
+              <tbody>
+                {records.map((record) => (
+                  <tr key={`${record.crop}-${record.market}`}>
+                    <td><strong>{record.crop}</strong>{record.rate_per_kg === bestByCrop.get(record.crop) && <span className="best-market-badge">Best nearby</span>}</td>
+                    <td>{record.market}</td>
+                    <td>₹{record.rate_per_kg.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</td>
+                    <td>₹{record.rate_per_quintal.toLocaleString("en-IN")}</td>
+                    <td className={`market-trend trend-${record.trend}`} title={record.trend_basis}>
+                      {record.trend === "up" ? <TrendingUp size={14} /> : record.trend === "down" ? <TrendingDown size={14} /> : <span>—</span>}
+                      {record.trend === "unknown" ? "Not reported" : record.trend}
+                    </td>
+                  </tr>
+                ))}
+                {records.length === 0 && <tr><td colSpan={5}>No reference rates are listed for this crop selection.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <p className="market-attribution">{result.notice}</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+export default function MarketWorkspace(props: Props) {
+  const hasLocalSession = typeof sessionStorage !== "undefined"
+    && Boolean(sessionStorage.getItem("agrosense_local_token"));
+  return LOCAL_MARKET_MODE || hasLocalSession
+    ? <LocalMarketWorkspace fixedCommodity={props.fixedCommodity} compact={props.compact} />
+    : <LegacyMarketWorkspace {...props} />;
 }

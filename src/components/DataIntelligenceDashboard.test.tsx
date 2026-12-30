@@ -220,6 +220,7 @@ describe("DataIntelligenceDashboard", () => {
   beforeEach(resolveDashboardRequests);
   afterEach(() => {
     cleanup();
+    sessionStorage.clear();
     vi.clearAllMocks();
   });
 
@@ -244,6 +245,19 @@ describe("DataIntelligenceDashboard", () => {
     expect(screen.getByText("Exact CDS request parameters remain unconfirmed.")).toBeTruthy();
     expect(screen.getAllByText("Archive size does not match the manifest.")).toHaveLength(1);
     expect(screen.getByText(/does not generate crop predictions or recommendations/)).toBeTruthy();
+  });
+
+  it("shows a calm SQLite coverage view and collapses legacy audit notes for local farmers", async () => {
+    sessionStorage.setItem("agrosense_local_token", "local-test-token");
+    render(<DataIntelligenceDashboard />);
+
+    expect(await screen.findByText("Districts and crop profiles")).toBeTruthy();
+    expect(screen.getByText(/ERA5-Land archives are not present locally/)).toBeTruthy();
+    expect(screen.getByText("Governance audit notes").closest("details")?.open).toBe(false);
+    expect(screen.getByText(/separate from the active SQLite catalogue/)).toBeTruthy();
+    expect(api.dataIntelligenceCatalogue).toHaveBeenCalledOnce();
+    expect(api.dataIntelligenceSummary).not.toHaveBeenCalled();
+    expect(screen.queryByText("Some dashboard sections are unavailable.")).toBeNull();
   });
 
   it("uses acquisition metadata for an interactive source inventory chart", async () => {

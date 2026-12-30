@@ -30,8 +30,9 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { api, ApiError, type AdminSummary, type DashboardSummary, type Farm, type PlatformStatus } from "./api";
+import { api, ApiError, type AdminSummary, type DashboardSummary, type Farm, type LocalAccount, type PlatformStatus } from "./api";
 import AdminWorkspace from "./components/AdminWorkspace";
+import LocalAdminPanel from "./components/LocalAdminPanel";
 import FarmWorkspace from "./components/FarmWorkspace";
 import CropExplorer from "./components/CropExplorer";
 import DataIntelligenceDashboard from "./components/DataIntelligenceDashboard";
@@ -39,8 +40,22 @@ import MarketWorkspace from "./components/MarketWorkspace";
 import ResearchWorkspace from "./components/ResearchWorkspace";
 import { PortfolioDataSources, PortfolioLanding, ProjectArchitecture } from "./components/PortfolioDemo";
 import StatusPill from "./components/StatusPill";
+import { LanguageProvider, useLanguage } from "./i18n/LanguageContext";
+import type { TranslationKey } from "./i18n/translations";
 
 const FarmTwin = lazy(() => import("./components/FarmTwin"));
+const FarmerDashboard = lazy(() => import("./components/FarmerDashboard"));
+const FieldIntelligenceWorkspace = lazy(() =>
+  import("./components/FarmerDashboard").then((module) => ({ default: module.FieldIntelligenceWorkspace })),
+);
+const LocalOverviewWorkspace = lazy(() =>
+  import("./components/FarmerDashboard").then((module) => ({ default: module.LocalOverviewWorkspace })),
+);
+const CropHealthWorkspace = lazy(() =>
+  import("./components/FarmerDashboard").then((module) => ({ default: module.CropHealthWorkspace })),
+);
+const LocalCopilotWorkspace = lazy(() => import("./components/LocalCopilotWorkspace"));
+const LocalResearchWorkspace = lazy(() => import("./components/LocalResearchWorkspace"));
 
 function DeferredFarmTwin({ reducedMotion }: { reducedMotion: boolean }) {
   const [nearViewport, setNearViewport] = useState(false);
@@ -80,10 +95,12 @@ function DeferredFarmTwin({ reducedMotion }: { reducedMotion: boolean }) {
   );
 }
 
-type Module = "Overview" | "Crop catalogue" | "Data intelligence" | "Field intelligence" | "Crop health" | "Markets" | "AI copilot" | "Research assistant" | "Project architecture" | "Data sources" | "Admin";
+type Module = "Overview" | "Farmer dashboard" | "Crop catalogue" | "Data intelligence" | "Field intelligence" | "Crop health" | "Markets" | "AI copilot" | "Research assistant" | "Project architecture" | "Data sources" | "Admin";
 const PORTFOLIO_DEMO = import.meta.env.VITE_PUBLIC_DEMO === "true";
+const LOCAL_FARMER_MODE = import.meta.env.MODE !== "test" && import.meta.env.VITE_LOCAL_FARMER_MODE === "true";
 
 const navigation: { name: Module; icon: typeof Activity }[] = [
+  { name: "Farmer dashboard", icon: Sprout },
   { name: "Overview", icon: Gauge },
   { name: "Crop catalogue", icon: BookOpen },
   { name: "Data intelligence", icon: Database },
@@ -102,19 +119,34 @@ const portfolioNavigation: { name: Module; icon: typeof Activity }[] = [
   { name: "Data sources", icon: ShieldCheck },
 ];
 
-const moduleInfo: Record<Exclude<Module, "Overview" | "Crop catalogue" | "Data intelligence" | "Research assistant" | "Project architecture" | "Data sources" | "Admin">, { title: string; description: string; icon: typeof Activity; source: string; statusKey: string }> = {
+const moduleTranslationKeys: Record<Module, TranslationKey> = {
+  Overview: "overview",
+  "Farmer dashboard": "farmerDashboard",
+  "Crop catalogue": "cropCatalogue",
+  "Data intelligence": "dataIntelligence",
+  "Field intelligence": "fieldIntelligence",
+  "Crop health": "cropHealth",
+  Markets: "markets",
+  "AI copilot": "aiCopilot",
+  "Research assistant": "researchAssistant",
+  "Project architecture": "projectArchitecture",
+  "Data sources": "dataSources",
+  Admin: "admin",
+};
+
+const moduleInfo: Record<Exclude<Module, "Overview" | "Farmer dashboard" | "Crop catalogue" | "Data intelligence" | "Research assistant" | "Project architecture" | "Data sources" | "Admin">, { title: string; description: string; icon: typeof Activity; source: string; statusKey: string }> = {
   "Field intelligence": {
-    title: "Satellite soil intelligence",
-    description: "No satellite soil results are available: Sentinel-2 processing and SoilGrids requests are not integrated.",
+    title: "Local field intelligence",
+    description: "Inspect planted SQLite plots in 3D with weather-derived plant scores and alerts.",
     icon: FlaskConical,
-    source: "Sentinel-2 · SoilGrids",
+    source: "Local SQLite plots · Open-Meteo",
     statusKey: "sentinel_2",
   },
   "Crop health": {
-    title: "Crop health & disease",
-    description: "No crop-health assessment is available; no validated inference model is deployed.",
+    title: "Crop health & leaf screening",
+    description: "Review weather-derived plant health and screen leaf photos locally.",
     icon: Leaf,
-    source: "Computer vision model",
+    source: "Open-Meteo · local image-pattern screening",
     statusKey: "disease_model",
   },
   Markets: {
@@ -177,8 +209,9 @@ function authFailureMessage(error: unknown) {
   return "Could not connect to AgroSense. Check the API connection and try again.";
 }
 
-function App() {
-  const [active, setActive] = useState<Module>("Overview");
+function AppContent() {
+  const { language, setLanguage, t } = useLanguage();
+  const [active, setActive] = useState<Module>(LOCAL_FARMER_MODE ? "Farmer dashboard" : "Overview");
   const [darkMode, setDarkMode] = useState(true);
   const [status, setStatus] = useState<PlatformStatus | null>(null);
   const [farms, setFarms] = useState<Farm[]>([]);
@@ -191,6 +224,13 @@ function App() {
   const [summaryError, setSummaryError] = useState("");
   const [modal, setModal] = useState<"sources" | null>(null);
   const [authMode, setAuthMode] = useState<"signin" | "register">("signin");
+  const [localAuthOpen, setLocalAuthOpen] = useState(false);
+  const [localAuthMode, setLocalAuthMode] = useState<"signin" | "register">("signin");
+  const [localAccount, setLocalAccount] = useState<LocalAccount | null>(null);
+  const [localName, setLocalName] = useState("");
+  const [localEmail, setLocalEmail] = useState("");
+  const [localPassword, setLocalPassword] = useState("");
+  const [localDistrict, setLocalDistrict] = useState("Ernakulam");
   const [authenticated, setAuthenticated] = useState(false);
   const [sessionChecking, setSessionChecking] = useState(!PORTFOLIO_DEMO && Boolean(sessionStorage.getItem("agrosense_token")));
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -204,8 +244,38 @@ function App() {
   const [newPassword, setNewPassword] = useState("");
   const [newPasswordConfirm, setNewPasswordConfirm] = useState("");
   const [reducedMotion, setReducedMotion] = useState(false);
+  const localWorkspaceActive = LOCAL_FARMER_MODE
+    || localAccount !== null
+    || (typeof sessionStorage !== "undefined" && Boolean(sessionStorage.getItem("agrosense_local_token")));
 
   const refresh = useCallback(async () => {
+    if (LOCAL_FARMER_MODE) {
+      setLoading(true);
+      setStatus(null);
+      setStatusError("");
+      const localToken = sessionStorage.getItem("agrosense_local_token");
+      if (!localToken) {
+        setLocalAccount(null);
+        setSessionChecking(false);
+        setLoading(false);
+        return;
+      }
+      try {
+        setLocalAccount(await api.localCurrentUser());
+        setAuthError("");
+      } catch (reason) {
+        if (reason instanceof ApiError && reason.status === 401) {
+          api.localSignOut();
+          setLocalAccount(null);
+        } else {
+          setAuthError(authFailureMessage(reason));
+        }
+      } finally {
+        setLoading(false);
+        setSessionChecking(false);
+      }
+      return;
+    }
     const storedToken = sessionStorage.getItem("agrosense_token");
     if (PORTFOLIO_DEMO) {
       api.signOut();
@@ -308,10 +378,10 @@ function App() {
   const farmLabel = useMemo(() => farms[0]?.name ?? "Select a farm", [farms]);
 
   function showFarmWorkspace() {
-    setActive("Overview");
+    setActive(LOCAL_FARMER_MODE ? "Farmer dashboard" : "Overview");
     setMobileNavOpen(false);
     window.setTimeout(() => {
-      document.getElementById("farm-workspace")?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
+      document.getElementById(LOCAL_FARMER_MODE ? "farmer-field" : "farm-workspace")?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
     }, 0);
   }
 
@@ -336,7 +406,7 @@ function App() {
       setAuthMode("signin");
       setAuthenticated(true);
       setSessionChecking(true);
-      setActive("Overview");
+      setActive(LOCAL_FARMER_MODE ? "Farmer dashboard" : "Overview");
       await refresh();
       setNotice("Signed in successfully.");
     } catch (error) {
@@ -361,7 +431,7 @@ function App() {
       setNewPasswordConfirm("");
       setAuthenticated(true);
       setSessionChecking(true);
-      setActive("Overview");
+      setActive(LOCAL_FARMER_MODE ? "Farmer dashboard" : "Overview");
       await refresh();
       setNotice("Password updated. You are signed in.");
     } catch (error) {
@@ -371,8 +441,31 @@ function App() {
     }
   }
 
+  async function submitLocalAuth(event: FormEvent) {
+    event.preventDefault();
+    setAuthError("");
+    setAuthSubmitting(true);
+    try {
+      const user = localAuthMode === "register"
+        ? await api.localRegister(localName, localEmail, localPassword, localDistrict)
+        : await api.localSignIn(localEmail, localPassword);
+      setLocalAccount(user);
+      setLocalAuthOpen(false);
+      setLocalPassword("");
+      setLocalAuthMode("signin");
+      setActive("Farmer dashboard");
+      setNotice(`Signed in as ${user.name}.`);
+    } catch (reason) {
+      setAuthError(authFailureMessage(reason));
+    } finally {
+      setAuthSubmitting(false);
+    }
+  }
+
   function signOut() {
     api.signOut();
+    api.localSignOut();
+    setLocalAccount(null);
     setMobileNavOpen(false);
     setAuthenticated(false);
     setSessionChecking(false);
@@ -390,19 +483,23 @@ function App() {
     setPassword("");
     setNewPassword("");
     setNewPasswordConfirm("");
-    setActive("Overview");
+    setActive(LOCAL_FARMER_MODE ? "Farmer dashboard" : "Overview");
   }
 
-  const module = active === "Overview" || active === "Crop catalogue" || active === "Data intelligence" || active === "Research assistant" || active === "Project architecture" || active === "Data sources" || active === "Admin"
+  const module = active === "Overview" || active === "Farmer dashboard" || active === "Crop catalogue" || active === "Data intelligence" || active === "Research assistant" || active === "Project architecture" || active === "Data sources" || active === "Admin"
     ? null
     : moduleInfo[active];
   const visibleNavigation = PORTFOLIO_DEMO
     ? portfolioNavigation
+    : LOCAL_FARMER_MODE
+      ? localAccount?.role === "admin"
+        ? [...navigation, { name: "Admin" as const, icon: ShieldCheck }]
+        : navigation
     : adminSummary
       ? [...navigation, { name: "Admin" as const, icon: ShieldCheck }]
       : navigation;
 
-  if (!PORTFOLIO_DEMO && (sessionChecking || !authenticated)) {
+  if (!PORTFOLIO_DEMO && !LOCAL_FARMER_MODE && (sessionChecking || !authenticated)) {
     return (
       <div className={`app-shell auth-screen ${darkMode ? "theme-dark" : "theme-light"}`}>
         <main className="auth-card glass-card">
@@ -444,13 +541,13 @@ function App() {
   }
 
   return (
-    <div className={`app-shell ${darkMode ? "theme-dark" : "theme-light"} ${mobileNavOpen ? "mobile-nav-open" : ""}`}>
+    <div className={`app-shell ${darkMode ? "theme-dark" : "theme-light"} ${LOCAL_FARMER_MODE ? "theme-farmer" : ""} ${mobileNavOpen ? "mobile-nav-open" : ""}`}>
       <aside className="sidebar">
-        <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setActive("Overview"); setMobileNavOpen(false); }}>
+        <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setActive(LOCAL_FARMER_MODE ? "Farmer dashboard" : "Overview"); setMobileNavOpen(false); }}>
           <span className="brand-mark"><Sprout size={21} strokeWidth={2.2} /></span>
           <span className="brand-name">AgroSense<span>360</span></span>
         </a>
-        <div className="workspace-label">{PORTFOLIO_DEMO ? "LOCAL PREVIEW" : "WORKSPACE"}</div>
+        <div className="workspace-label">{PORTFOLIO_DEMO ? "LOCAL PREVIEW" : LOCAL_FARMER_MODE ? "LOCAL FARMER MODE" : "WORKSPACE"}</div>
         {PORTFOLIO_DEMO ? (
           <div className="farm-picker demo-workspace">
             <span className="farm-avatar"><MapPin size={16} /></span>
@@ -459,15 +556,15 @@ function App() {
         ) : (
           <button className="farm-picker" onClick={showFarmWorkspace}>
             <span className="farm-avatar"><Sprout size={16} /></span>
-            <span className="farm-picker-copy"><strong>{farmLabel}</strong><small>{farms.length ? `${farms.length} connected farm${farms.length === 1 ? "" : "s"}` : "No farm connected"}</small></span>
+            <span className="farm-picker-copy"><strong>{LOCAL_FARMER_MODE ? "Kerala, India" : farmLabel}</strong><small>{LOCAL_FARMER_MODE ? "Local farmer workspace" : farms.length ? `${farms.length} connected farm${farms.length === 1 ? "" : "s"}` : "No farm connected"}</small></span>
             <ChevronDown size={15} />
           </button>
         )}
-        <div className="nav-section-label">{PORTFOLIO_DEMO ? "PROJECT" : "FARM INTELLIGENCE"}</div>
-        <nav id="main-nav" className="main-nav" aria-label="Main navigation">
+        <div className="nav-section-label">{PORTFOLIO_DEMO ? t("project") : t("farmIntelligence")}</div>
+        <nav id="main-nav" className="main-nav" aria-label={t("farmIntelligence")}>
           {visibleNavigation.map(({ name, icon: Icon }) => (
-            <button key={name} aria-label={name} aria-current={active === name ? "page" : undefined} onClick={() => { setActive(name); setMobileNavOpen(false); }} className={`nav-item ${active === name ? "active" : ""}`}>
-              <Icon size={17} strokeWidth={1.8} /><span>{name}</span>
+            <button key={name} aria-label={t(moduleTranslationKeys[name])} aria-current={active === name ? "page" : undefined} onClick={() => { setActive(name); setMobileNavOpen(false); }} className={`nav-item ${active === name ? "active" : ""}`}>
+              <Icon size={17} strokeWidth={1.8} /><span>{t(moduleTranslationKeys[name])}</span>
             </button>
           ))}
         </nav>
@@ -485,23 +582,47 @@ function App() {
             <div className="profile-copy"><strong>Local preview</strong><small>Public use not authorized</small></div>
           </div>
         ) : (
-          <div className="sidebar-profile">
-            <div className="profile-avatar">{authenticated ? email.slice(0, 1).toUpperCase() : <CircleHelp size={17} />}</div>
-            <div className="profile-copy"><strong>{authenticated ? email : "Guest workspace"}</strong><small>{authenticated ? "Farm account" : "Sign in to save farms"}</small></div>
-          </div>
+          <>
+            <div className="sidebar-profile">
+              <div className="profile-avatar">{LOCAL_FARMER_MODE && localAccount ? localAccount.name.slice(0, 1).toUpperCase() : authenticated ? email.slice(0, 1).toUpperCase() : <CircleHelp size={17} />}</div>
+              <div className="profile-copy">
+                <strong>{LOCAL_FARMER_MODE ? localAccount?.name ?? "Guest farmer" : authenticated ? email : "Guest workspace"}</strong>
+                <small>{LOCAL_FARMER_MODE && localAccount ? <span className={`local-role role-${localAccount.role}`}>{localAccount.role}</span> : authenticated ? "Farm account" : "Sign in to save farms"}</small>
+              </div>
+            </div>
+            {LOCAL_FARMER_MODE && (
+              <button className="local-sidebar-auth" type="button" onClick={() => localAccount ? signOut() : setLocalAuthOpen(true)}>
+                {localAccount ? <><LogOut size={14} /> Log out</> : <><ShieldCheck size={14} /> Sign in / Register</>}
+              </button>
+            )}
+          </>
         )}
       </aside>
 
       <main className="main-content">
         <header className="topbar">
-          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{active}</strong></div>
+          <div className="breadcrumb"><span>{t("workspace")}</span><span className="crumb-slash">/</span><strong>{t(moduleTranslationKeys[active])}</strong></div>
           <div className="topbar-actions">
             <div className="location-chip"><MapPin size={14} /><span>{PORTFOLIO_DEMO ? "Kerala, India" : farms[0]?.location ?? "Location not set"}</span>{!PORTFOLIO_DEMO && <ChevronDown size={13} />}</div>
             {!PORTFOLIO_DEMO && <button className="icon-button top-search" aria-label="Search crop catalogue" onClick={openCatalogueSearch}><Search size={17} /></button>}
-            <button className="icon-button" aria-label="Toggle light and dark mode" onClick={() => setDarkMode((value) => !value)}>{darkMode ? <Sun size={17} /> : <Moon size={17} />}</button>
+            <button className="icon-button" aria-label={t("toggleTheme")} onClick={() => setDarkMode((value) => !value)}>{darkMode ? <Sun size={17} /> : <Moon size={17} />}</button>
+            <button
+              className="language-toggle"
+              type="button"
+              aria-label={t("toggleLanguage")}
+              title={t("toggleLanguage")}
+              onClick={() => setLanguage(language === "en" ? "ml" : "en")}
+            >
+              <span className={language === "en" ? "language-active" : ""}>EN</span>
+              <span aria-hidden="true">|</span>
+              <span className={language === "ml" ? "language-active" : ""}>മലയാളം</span>
+            </button>
+            {LOCAL_FARMER_MODE && localAccount && <span className={`local-role top-role role-${localAccount.role}`}>{localAccount.name} · {localAccount.role}</span>}
             {!PORTFOLIO_DEMO && authenticated && <button className="button button-secondary top-logout" onClick={signOut}><LogOut size={15} /><span>Log out</span></button>}
-            {!PORTFOLIO_DEMO && <button className="button button-primary top-add" onClick={showFarmWorkspace}><Plus size={16} /> Add plot</button>}
-            <button className="icon-button mobile-menu" aria-label={mobileNavOpen ? "Close menu" : "Open menu"} aria-expanded={mobileNavOpen} aria-controls="main-nav" onClick={() => setMobileNavOpen((open) => !open)}>{mobileNavOpen ? <X size={19} /> : <Menu size={19} />}</button>
+            {LOCAL_FARMER_MODE && localAccount && <button className="button button-secondary top-logout" onClick={signOut}><LogOut size={15} /><span>{t("logOut")}</span></button>}
+            {LOCAL_FARMER_MODE && !localAccount && <button className="button button-secondary" onClick={() => setLocalAuthOpen(true)}><ShieldCheck size={15} /><span>{t("signIn")}</span></button>}
+            {!PORTFOLIO_DEMO && <button className="button button-primary top-add" onClick={showFarmWorkspace}><Plus size={16} /> {t("addPlot")}</button>}
+            <button className="icon-button mobile-menu" aria-label={mobileNavOpen ? t("closeMenu") : t("openMenu")} aria-expanded={mobileNavOpen} aria-controls="main-nav" onClick={() => setMobileNavOpen((open) => !open)}>{mobileNavOpen ? <X size={19} /> : <Menu size={19} />}</button>
           </div>
         </header>
 
@@ -509,32 +630,63 @@ function App() {
           <div className="page-heading">
             <div>
               <div className="eyebrow"><span className="live-dot" />{PORTFOLIO_DEMO ? "AGROSENSE-360 · PROPOSED LOCAL PREVIEW" : "FARM OPERATIONS"}<span className="heading-date">· {PORTFOLIO_DEMO ? "NOT AUTHORIZED FOR PUBLIC USE" : "DATA STATUS"}</span></div>
-              <h1>{module?.title ?? (
-                active === "Crop catalogue" ? "Kerala crop catalogue"
-                  : active === "Data intelligence" ? "Agricultural data intelligence"
-                  : active === "Project architecture" ? "Project architecture"
-                    : active === "Data sources" ? "Data sources & attribution"
-                      : active === "Admin" ? "Admin dashboard"
-                      : PORTFOLIO_DEMO ? "Transparent agriculture intelligence for Kerala"
-                        : "Good morning, farmer"
-              )}<span className="heading-leaf">✳</span></h1>
-              <p>{module?.description ?? (
+              <h1>{active === "Farmer dashboard"
+                ? t("farmerDashboardTitle")
+                : active === "AI copilot"
+                  ? t("aiCopilot")
+                  : active === "Research assistant"
+                    ? t("researchAssistant")
+                    : active === "Crop health"
+                      ? t("cropHealthTitle")
+                      : active === "Field intelligence"
+                        ? t("fieldIntelligenceTitle")
+                        : module?.title ?? (
+                          active === "Crop catalogue" ? t("keralaCropCatalogue")
+                            : active === "Data intelligence" ? t("agriculturalDataTitle")
+                              : active === "Overview" && localWorkspaceActive ? t("yourFarmOverview")
+                                : active === "Project architecture" ? t("projectArchitecture")
+                                  : active === "Data sources" ? t("dataSources")
+                                    : active === "Admin" ? t("admin")
+                                      : PORTFOLIO_DEMO ? "Transparent agriculture intelligence for Kerala"
+                                        : t("farmerGreeting")
+                        )}<span className="heading-leaf">✳</span></h1>
+              <p>{active === "AI copilot" && localWorkspaceActive
+                ? t("askLocalCopilot")
+                : active === "Research assistant" && localWorkspaceActive
+                  ? t("localResearchDescription")
+                  : active === "Research assistant"
+                    ? t("researchToolsDescription")
+                    : active === "Crop health"
+                      ? t("cropHealthDescription")
+                      : active === "Field intelligence"
+                        ? t("fieldIntelligenceDescription")
+                : module?.description ?? (
                 active === "Crop catalogue" ? "Explore districts, crops and agricultural profiles with clear source and verification status."
                   : active === "Data intelligence" ? "Inspect registered sources, data quality, catalogue coverage and training eligibility from verified project metadata."
+                  : active === "Overview" && localWorkspaceActive ? t("overviewDescription")
                   : active === "Project architecture" ? "How the current prototype separates public catalogue data from private farm records."
                     : active === "Data sources" ? "Resource-level licensing, provenance and readiness status."
                       : active === "Admin" ? "Review account totals, source connections and evidence verification status."
+                      : active === "Farmer dashboard" ? t("farmerDashboardDescription")
                       : PORTFOLIO_DEMO ? "A proposed local technical preview. Public demonstration, data distribution, and deployment are not authorized."
                         : "A clear view of your land, conditions and what needs attention."
               )}</p>
             </div>
             <div className="heading-controls">
-              <button className="button button-secondary" onClick={() => PORTFOLIO_DEMO ? setActive("Data sources") : setModal("sources")}><Command size={15} /> <span>Data sources</span></button>
-              <button className="button button-primary" onClick={() => void refresh()} disabled={loading}><RefreshCw size={15} className={loading ? "spin" : ""} /> {loading ? "Checking" : "Refresh"}</button>
+              <button className="button button-secondary" onClick={() => PORTFOLIO_DEMO ? setActive("Data sources") : setModal("sources")}><Command size={15} /> <span>{t("dataSources")}</span></button>
+              <button className="button button-primary" onClick={() => void refresh()} disabled={loading}><RefreshCw size={15} className={loading ? "spin" : ""} /> {loading ? t("checking") : t("refresh")}</button>
             </div>
           </div>
 
-          {active === "Crop catalogue" ? (
+          {localWorkspaceActive && active === "Overview" ? (
+            <Suspense fallback={<div className="farmer-card farmer-state" role="status">{t("loadingOverview")}</div>}>
+              <LocalOverviewWorkspace onOpenField={() => setActive("Field intelligence")} />
+            </Suspense>
+          ) : active === "Farmer dashboard" ? (
+            <Suspense fallback={<div className="farmer-card farmer-state" role="status">{t("loadingFarmerDashboard")}</div>}>
+              <FarmerDashboard />
+            </Suspense>
+          ) : active === "Crop catalogue" ? (
             <CropExplorer />
           ) : active === "Data intelligence" ? (
             <DataIntelligenceDashboard />
@@ -542,20 +694,41 @@ function App() {
             <ProjectArchitecture />
           ) : active === "Data sources" ? (
             <PortfolioDataSources />
+          ) : localWorkspaceActive && active === "AI copilot" ? (
+            <Suspense fallback={<div className="farmer-card farmer-state" role="status">{t("loadingCopilot")}</div>}>
+              <LocalCopilotWorkspace />
+            </Suspense>
+          ) : localWorkspaceActive && active === "Research assistant" ? (
+            <Suspense fallback={<div className="farmer-card farmer-state" role="status">{t("loadingResearch")}</div>}>
+              <LocalResearchWorkspace />
+            </Suspense>
           ) : active === "Research assistant" ? (
             <ResearchWorkspace authenticated={authenticated} />
+          ) : localWorkspaceActive && active === "Field intelligence" ? (
+            <Suspense fallback={<div className="farmer-card farmer-state" role="status">{t("loading3dField")}</div>}>
+              <FieldIntelligenceWorkspace />
+            </Suspense>
+          ) : localWorkspaceActive && active === "Crop health" ? (
+            <Suspense fallback={<div className="farmer-card farmer-state" role="status">Loading local crop health tools…</div>}>
+              <CropHealthWorkspace />
+            </Suspense>
           ) : active === "Markets" ? (
             <section className="module-page glass-card">
               <div className="module-header">
                 <div className="module-icon"><TrendingUp size={20} /></div>
-                <div><h2>Daily market prices</h2><p>AGMARKNET via data.gov.in · market-reported values, not real-time quotes</p></div>
-                <StatusPill item={status?.integrations.agmarknet} />
+                <div>
+                  <h2>Daily market prices</h2>
+                  <p>{localWorkspaceActive ? "Local API · district-filtered market reference rates" : "AGMARKNET via data.gov.in · market-reported values, not real-time quotes"}</p>
+                </div>
+                {!localWorkspaceActive && <StatusPill item={status?.integrations.agmarknet} />}
               </div>
-              {status?.integrations.agmarknet?.configured === false && (
+              {!localWorkspaceActive && status?.integrations.agmarknet?.configured === false && (
                 <div className="module-note" role="note"><LockKeyhole size={15} /><span>Configure AGMARKNET_API_KEY on the API server. Set AGMARKNET_REUSE_CONFIRMED=true only after verifying the resource-specific reuse terms and attribution.</span></div>
               )}
-              <MarketWorkspace authenticated={authenticated} onRequestSignIn={signOut} />
+              <MarketWorkspace authenticated={authenticated || localAccount !== null} onRequestSignIn={signOut} />
             </section>
+          ) : active === "Admin" && LOCAL_FARMER_MODE && localAccount?.role === "admin" ? (
+            <LocalAdminPanel />
           ) : active === "Admin" ? (
             <AdminWorkspace
               summary={adminSummary}
@@ -671,9 +844,40 @@ function App() {
           </Modal>
         )}
       </AnimatePresence>
+      {localAuthOpen && (
+        <Modal
+          title={localAuthMode === "signin" ? "Sign in to AgroSense" : "Create a farmer account"}
+          onClose={() => { setLocalAuthOpen(false); setAuthError(""); }}
+        >
+          <p className="form-description">
+            {localAuthMode === "signin"
+              ? "Use a local farmer or administrator account. Demo accounts are available in the README."
+              : "Create a farmer account stored in this computer’s local SQLite database."}
+          </p>
+          <form className="dialog-form" onSubmit={(event) => void submitLocalAuth(event)}>
+            {localAuthMode === "register" && (
+              <>
+                <label>Name<input required maxLength={100} value={localName} onChange={(event) => setLocalName(event.target.value)} autoComplete="name" /></label>
+                <label>District
+                  <select value={localDistrict} onChange={(event) => setLocalDistrict(event.target.value)}>
+                    {["Alappuzha", "Ernakulam", "Idukki", "Kannur", "Kasaragod", "Kollam", "Kottayam", "Kozhikode", "Malappuram", "Palakkad", "Pathanamthitta", "Thiruvananthapuram", "Thrissur", "Wayanad"].map((districtName) => <option key={districtName}>{districtName}</option>)}
+                  </select>
+                </label>
+              </>
+            )}
+            <label>Email address<input type="email" required value={localEmail} onChange={(event) => setLocalEmail(event.target.value)} autoComplete="email" /></label>
+            <label>Password<input type="password" required minLength={localAuthMode === "register" ? 10 : 1} maxLength={128} value={localPassword} onChange={(event) => setLocalPassword(event.target.value)} autoComplete={localAuthMode === "signin" ? "current-password" : "new-password"} /></label>
+            {authError && <p className="auth-error" role="alert">{authError}</p>}
+            <button className="button button-primary auth-submit" type="submit" disabled={authSubmitting}>{authSubmitting ? "Please wait…" : localAuthMode === "signin" ? "Sign in" : "Create account"}</button>
+            <button className="text-link auth-switch" type="button" onClick={() => { setLocalAuthMode(localAuthMode === "signin" ? "register" : "signin"); setAuthError(""); }}>{localAuthMode === "signin" ? "New here? Register as a farmer" : "Already have an account? Sign in"}</button>
+          </form>
+        </Modal>
+      )}
       {notice && <div className="toast" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><X size={14} /></button></div>}
     </div>
   );
 }
 
-export default App;
+export default function App() {
+  return <LanguageProvider><AppContent /></LanguageProvider>;
+}
