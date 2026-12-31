@@ -193,10 +193,10 @@ function EmptyChart({ label }: { label: string }) {
   );
 }
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <motion.div className="modal glass-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" initial={{ opacity: 0, y: 12, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}>
+      <motion.div className={`modal glass-card${wide ? " modal-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby="modal-title" initial={{ opacity: 0, y: 12, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}>
         <div className="modal-heading"><h2 id="modal-title">{title}</h2><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div>
         {children}
       </motion.div>
@@ -253,6 +253,12 @@ function AppContent() {
       setLoading(true);
       setStatus(null);
       setStatusError("");
+      try {
+        setStatus(await api.status());
+      } catch (reason) {
+        setStatus(null);
+        setStatusError(reason instanceof Error ? reason.message : "Could not reach the backend.");
+      }
       const localToken = sessionStorage.getItem("agrosense_local_token");
       if (!localToken) {
         setLocalAccount(null);
@@ -561,7 +567,7 @@ function AppContent() {
           </button>
         )}
         <div className="nav-section-label">{PORTFOLIO_DEMO ? t("project") : t("farmIntelligence")}</div>
-        <nav id="main-nav" className="main-nav" aria-label={t("farmIntelligence")}>
+        <nav id="main-nav" className="main-nav" aria-label="Main navigation">
           {visibleNavigation.map(({ name, icon: Icon }) => (
             <button key={name} aria-label={t(moduleTranslationKeys[name])} aria-current={active === name ? "page" : undefined} onClick={() => { setActive(name); setMobileNavOpen(false); }} className={`nav-item ${active === name ? "active" : ""}`}>
               <Icon size={17} strokeWidth={1.8} /><span>{t(moduleTranslationKeys[name])}</span>
@@ -723,7 +729,7 @@ function AppContent() {
                 {!localWorkspaceActive && <StatusPill item={status?.integrations.agmarknet} />}
               </div>
               {!localWorkspaceActive && status?.integrations.agmarknet?.configured === false && (
-                <div className="module-note" role="note"><LockKeyhole size={15} /><span>Configure AGMARKNET_API_KEY on the API server. Set AGMARKNET_REUSE_CONFIRMED=true only after verifying the resource-specific reuse terms and attribution.</span></div>
+                <div className="module-note" role="note"><LockKeyhole size={15} /><span>{status.integrations.agmarknet.detail}</span></div>
               )}
               <MarketWorkspace authenticated={authenticated || localAccount !== null} onRequestSignIn={signOut} />
             </section>
@@ -826,7 +832,7 @@ function AppContent() {
 
       <AnimatePresence>
         {modal === "sources" && (
-          <Modal title="Data connections" onClose={() => setModal(null)}>
+          <Modal title="Data connections" onClose={() => setModal(null)} wide>
             <p className="form-description">Only configured providers and deployed models can supply results. Unavailable integrations are intentionally not simulated.</p>
             <div className="source-list">
               {[
@@ -834,8 +840,14 @@ function AppContent() {
                 ["SoilGrids", "soilgrids", "Soil"],
                 ["NASA POWER / Open-Meteo", "weather", "Weather"],
                 ["AGMARKNET", "agmarknet", "Markets"],
-                ["Soil & yield models", "soil_model", "Models"],
+                ["Gemini Vision", "gemini_vision", "Models"],
+                ["Crop recommendation model", "crop_recommendation", "Models"],
+                ["Soil classification model", "soil_classification", "Models"],
+                ["Yield prediction model", "yield_prediction", "Models"],
+                ["Market forecasting model", "market_forecasting", "Models"],
+                ["Agricultural risk model", "agricultural_risk", "Models"],
                 ["Crop disease model", "disease_model", "Models"],
+                ["AI Copilot", "copilot", "Models"],
               ].map(([label, key, kind]) => (
                 <div className="source-row" key={key}><span className="source-kind">{kind === "Models" ? <Activity size={15} /> : kind === "Weather" ? <Cloud size={15} /> : <Leaf size={15} />}</span><div><strong>{label}</strong><small>{status?.integrations[key]?.detail ?? status?.models[key]?.detail ?? "API status unavailable. Start the backend to check configuration."}</small></div><StatusPill item={status?.integrations[key] ?? status?.models[key]} /></div>
               ))}

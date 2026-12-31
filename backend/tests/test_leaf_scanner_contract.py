@@ -521,7 +521,7 @@ def test_gemini_structured_results_are_returned_inline(
     monkeypatch.setattr(
         farmer_workspace,
         "get_settings",
-        lambda: SimpleNamespace(gemini_api_key="test-gemini-key"),
+        lambda: SimpleNamespace(gemini_api_key="test-gemini-key", gemini_api_enabled=True),
     )
 
     def fake_generate(image_bytes, mime_type):
@@ -631,6 +631,7 @@ def test_gemini_request_uses_structured_json_and_configured_timeout(monkeypatch)
         "get_settings",
         lambda: SimpleNamespace(
             gemini_api_key="test-key",
+            gemini_api_enabled=True,
             gemini_vision_model="test-vision-model",
             gemini_timeout_seconds=12.5,
         ),
@@ -655,7 +656,7 @@ def test_gemini_failure_falls_back_without_leaking_api_key(monkeypatch, caplog):
     monkeypatch.setattr(
         farmer_workspace,
         "get_settings",
-        lambda: SimpleNamespace(gemini_api_key=secret),
+        lambda: SimpleNamespace(gemini_api_key=secret, gemini_api_enabled=True),
     )
 
     def fail_gemini(*_args):

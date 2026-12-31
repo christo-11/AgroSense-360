@@ -185,6 +185,10 @@ export type SoilRecommendationResponse = {
   recommended_crops: string[];
   recommendation_note: string;
   crop_matches: SoilCropMatch[];
+  model_name: string;
+  confidence: number | null;
+  uncertainty: "low" | "moderate" | "high";
+  evidence_sources: string[];
 };
 
 export type WorkspaceBackup = {
@@ -253,11 +257,11 @@ export type FarmerWeatherResponse = {
 
 export type FarmerMarketRatesResponse = {
   provider: string;
-  source_url: string;
+  source_url: string | null;
   district: string;
   currency: string;
   price_unit: string;
-  last_updated: string;
+  last_updated: string | null;
   rate_label: string;
   notice: string;
   cached: boolean;
@@ -269,7 +273,7 @@ export type FarmerMarketRatesResponse = {
     rate_per_quintal: number;
     trend: "up" | "down" | "stable" | "unknown";
     trend_basis: string;
-    last_updated: string;
+    last_updated: string | null;
     rate_label: string;
   }>;
 };
@@ -714,6 +718,12 @@ export const api = {
     panchayath: string | null;
     soil_type: SoilType | null;
     soil_ph: number | null;
+    nitrogen: number | null;
+    phosphorus: number | null;
+    potassium: number | null;
+    temperature_c: number | null;
+    humidity_percent: number | null;
+    rainfall_mm: number | null;
     language: "en" | "ml";
   }) =>
     request<SoilRecommendationResponse>("/api/soil/recommend", {

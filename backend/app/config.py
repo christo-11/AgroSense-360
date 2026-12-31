@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     plant_disease_confidence_threshold: float = 60.0
     clip_model_path: str = "openai/clip-vit-base-patch32"
     gemini_api_key: str | None = None
+    gemini_api_enabled: bool = False
     gemini_vision_model: str = "gemini-3.5-flash-lite"
     gemini_timeout_seconds: float = 20.0
     research_document_dir: Path = Path(__file__).resolve().parents[2] / ".agrosense" / "research_documents"

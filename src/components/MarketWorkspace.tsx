@@ -243,8 +243,9 @@ function LocalMarketWorkspace({ fixedCommodity, compact = false }: Pick<Props, "
       {result && (
         <>
           <p className="market-attribution">
-            <strong>{result.rate_label}</strong> · {result.district} · Last updated {new Date(result.last_updated).toLocaleString()}
-            {" · "}<a href={result.source_url} target="_blank" rel="noreferrer">Source context</a>
+            <strong>{result.rate_label}</strong> · {result.district}
+            {result.last_updated ? ` · Last updated ${new Date(result.last_updated).toLocaleString()}` : " · No source date"}
+            {" · "}{result.source_url ? <a href={result.source_url} target="_blank" rel="noreferrer">Source context</a> : <a href="https://ecostat.kerala.gov.in/mi-prices-dashboard" target="_blank" rel="noreferrer">Manual Kerala price check</a>}
           </p>
           <div className="farmer-table-wrap">
             <table className="farmer-market-table">

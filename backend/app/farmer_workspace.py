@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, TypeVar
 from urllib.error import URLError
@@ -307,6 +308,12 @@ class SoilRecommendationRequest(BaseModel):
     panchayath: str | None = Field(default=None, max_length=100)
     soil_type: SoilType | None = None
     soil_ph: float | None = Field(default=None, ge=3.0, le=9.5)
+    nitrogen: float | None = Field(default=None, ge=0.0, le=300.0)
+    phosphorus: float | None = Field(default=None, ge=0.0, le=300.0)
+    potassium: float | None = Field(default=None, ge=0.0, le=300.0)
+    temperature_c: float | None = Field(default=None, ge=-20.0, le=60.0)
+    humidity_percent: float | None = Field(default=None, ge=0.0, le=100.0)
+    rainfall_mm: float | None = Field(default=None, ge=0.0, le=1000.0)
     language: Literal["en", "ml"] = "en"
 
     @field_validator("district")
@@ -334,6 +341,10 @@ class SoilRecommendationResponse(BaseModel):
     recommended_crops: list[str]
     recommendation_note: str
     crop_matches: list[CropMatch]
+    model_name: str
+    confidence: float | None = None
+    uncertainty: Literal["low", "moderate", "high"]
+    evidence_sources: list[str]
 
 
 class LocalUserRegister(BaseModel):
@@ -2143,7 +2154,6 @@ def farmer_weather(
 def _market_fallback(district: str | None) -> dict[str, Any]:
     selected_district = district or "Ernakulam"
     markets = DISTRICT_MARKETS[selected_district]
-    last_updated = datetime.now(timezone.utc).isoformat()
     records = []
     for crop, base_rate in CROP_REFERENCE_RATES.items():
         for market_index, market in enumerate(markets):
@@ -2158,23 +2168,41 @@ def _market_fallback(district: str | None) -> dict[str, Any]:
                     "rate_per_quintal": quintal_rate,
                     "trend": "unknown",
                     "trend_basis": "No official historical series is available for this cached reference rate.",
-                    "last_updated": last_updated,
-                    "rate_label": "Cached reference rate",
+                    "last_updated": None,
+                    "rate_label": "Illustrative reference rate (not live)",
                 }
             )
     return {
         "provider": "AgroSense local reference dataset",
-        "source_url": "https://agmarknet.gov.in/",
+        "source_url": None,
         "district": selected_district,
         "currency": "INR",
         "price_unit": "₹/kg and ₹/quintal",
-        "last_updated": last_updated,
-        "rate_label": "Cached reference rate",
+        "last_updated": None,
+        "rate_label": "Illustrative reference rate (not live)",
         "notice": (
-            "These are indicative reference rates, not today's verified mandi quotes. "
-            "Confirm the current price with the market before selling."
+            "These locally generated reference values are not today's verified mandi quotes and are not sourced "
+            "from the linked official portal. Confirm the current daily price before selling."
         ),
         "records": records,
+    }
+
+
+def _sanitize_local_market_references(payload: dict[str, Any]) -> dict[str, Any]:
+    rate_label = "Illustrative reference rate (not live)"
+    return {
+        **payload,
+        "source_url": None,
+        "last_updated": None,
+        "rate_label": rate_label,
+        "notice": (
+            "These locally generated reference values are not today's verified mandi quotes and are not sourced "
+            "from the linked official portal. Confirm the current daily price before selling."
+        ),
+        "records": [
+            {**record, "last_updated": None, "rate_label": rate_label}
+            for record in payload.get("records", [])
+        ],
     }
 
 
@@ -2305,6 +2333,8 @@ def market_rates(
     cache_key = f"market-rates:{matched_district}"
     cached_payload, cached_at, fresh = _read_cache(cache_key)
     if fresh and cached_payload is not None:
+        if cached_payload.get("provider") == "AgroSense local reference dataset":
+            return {**_sanitize_local_market_references(cached_payload), "cached": True}
         return {**cached_payload, "last_updated": cached_at, "cached": True}
     try:
         payload = _official_market_rates(matched_district)
@@ -2315,6 +2345,10 @@ def market_rates(
         return {**payload, "last_updated": updated_at}
     except RuntimeError:
         if cached_payload is not None:
+            if cached_payload.get("provider") == "AgroSense local reference dataset":
+                sanitized = _sanitize_local_market_references(cached_payload)
+                _write_cache(cache_key, sanitized, timedelta(days=1))
+                return {**sanitized, "cached": True}
             return {
                 **cached_payload,
                 "last_updated": cached_at,
@@ -2323,7 +2357,7 @@ def market_rates(
             }
         payload = _market_fallback(matched_district)
         updated_at = _write_cache(cache_key, payload, timedelta(days=1))
-        return {**payload, "last_updated": updated_at, "cached": True}
+        return {**payload, "last_updated": None, "cached": True}
 
 
 def _research_document_payload(row: sqlite3.Row) -> dict[str, Any]:
@@ -2701,7 +2735,7 @@ def answer_local_research_question(payload: LocalResearchQuestion) -> dict[str, 
         )
     )
     api_key = (get_settings().gemini_api_key or "").strip()
-    if api_key and citations:
+    if getattr(get_settings(), "gemini_api_enabled", False) and api_key and citations:
         try:
             generated_answer = _generate_research_answer(
                 payload.query,
@@ -2873,7 +2907,8 @@ def ask_local_copilot(payload: LocalCopilotQuestion) -> dict[str, Any]:
 
     answer = "\n\n".join(parts)
     if payload.language == "ml":
-        api_key = (get_settings().gemini_api_key or "").strip()
+        settings = get_settings()
+        api_key = (settings.gemini_api_key or "").strip() if getattr(settings, "gemini_api_enabled", False) else ""
     else:
         api_key = ""
     if api_key:
@@ -3631,7 +3666,7 @@ def _generate_gemini_content(image_bytes: bytes, mime_type: str) -> Any:
 
     settings = get_settings()
     api_key = (settings.gemini_api_key or "").strip()
-    if not api_key:
+    if not api_key or not getattr(settings, "gemini_api_enabled", False):
         raise RuntimeError("Gemini Vision is not configured.")
 
     client = genai.Client(
@@ -3853,7 +3888,8 @@ async def analyze_soil(file: UploadFile = File(...)) -> SoilAnalysisResponse:
         except (UnidentifiedImageError, OSError, Image.DecompressionBombError, ValueError) as error:
             raise HTTPException(status_code=400, detail="The selected soil image is corrupt or unreadable.") from error
 
-    api_key = (get_settings().gemini_api_key or "").strip()
+    settings = get_settings()
+    api_key = (settings.gemini_api_key or "").strip() if getattr(settings, "gemini_api_enabled", False) else ""
     if not api_key:
         return _soil_unavailable_response()
     try:
@@ -3889,6 +3925,76 @@ SOIL_PRIMARY_CROP: dict[SoilType, str] = {
 }
 
 
+@lru_cache(maxsize=1)
+def _load_crop_recommendation_artifact() -> dict[str, Any] | None:
+    artifact_path = ROOT / "backend" / "models" / "ml" / "crop_recommendation.joblib"
+    if not artifact_path.is_file():
+        return None
+    try:
+        import joblib
+
+        return joblib.load(artifact_path)
+    except Exception as error:
+        logger.warning("Local crop recommendation artifact could not be loaded: %s", type(error).__name__)
+        return None
+
+
+def _crop_model_predictions(payload: SoilRecommendationRequest) -> tuple[str, dict[str, float], float | None]:
+    available = (
+        payload.nitrogen,
+        payload.phosphorus,
+        payload.potassium,
+        payload.temperature_c,
+        payload.humidity_percent,
+        payload.soil_ph,
+        payload.rainfall_mm,
+    )
+    if any(value is None for value in available):
+        return "catalogue_only", {}, None
+
+    artifact = _load_crop_recommendation_artifact()
+    if artifact is None:
+        return "catalogue_only", {}, None
+
+    import numpy as np
+
+    features = artifact["features"]
+    values_by_name = dict(zip(("N", "P", "K", "temperature", "humidity", "ph", "rainfall"), available))
+    values = np.asarray([[values_by_name[name] for name in features]], dtype=float)
+    model = artifact["model"]
+    scaler = artifact.get("scaler")
+    if scaler is not None:
+        values = scaler.transform(values)
+    if hasattr(model, "predict_proba"):
+        probabilities = model.predict_proba(values)[0]
+    else:
+        predictions = model.predict(values)
+        encoded = int(predictions[0])
+        classes = artifact["label_encoder"].classes_
+        probabilities = np.zeros(len(classes), dtype=float)
+        probabilities[encoded] = 1.0
+
+    encoder = artifact["label_encoder"]
+    ranked = sorted(
+        ((str(label).strip(), float(probability)) for label, probability in zip(encoder.classes_, probabilities)),
+        key=lambda item: item[1],
+        reverse=True,
+    )
+    crop_aliases = {
+        "blackgram": "Blackgram",
+        "kidneybeans": "Kidney Beans",
+        "mungbean": "Mung Bean",
+        "mothbeans": "Moth Beans",
+        "pigeonpeas": "Pigeon Peas",
+    }
+    top_predictions = {
+        crop_aliases.get(name.casefold().replace(" ", ""), name.title()): probability
+        for name, probability in ranked[:5]
+    }
+    confidence = ranked[0][1] if ranked else None
+    return str(artifact["model_name"]), top_predictions, confidence
+
+
 @router.post(
     "/api/soil/recommend",
     response_model=SoilRecommendationResponse,
@@ -3900,6 +4006,21 @@ def recommend_soil_crops(payload: SoilRecommendationRequest) -> SoilRecommendati
     )
     if district is None:
         raise HTTPException(status_code=422, detail="Choose one of Kerala's 14 districts.")
+
+    model_name, model_predictions, model_confidence = _crop_model_predictions(payload)
+    missing_evidence = sum(
+        value is None
+        for value in (
+            payload.nitrogen,
+            payload.phosphorus,
+            payload.potassium,
+            payload.temperature_c,
+            payload.humidity_percent,
+            payload.soil_ph,
+            payload.rainfall_mm,
+            payload.soil_type,
+        )
+    )
 
     with _connection() as connection:
         rows = connection.execute(
@@ -3922,6 +4043,9 @@ def recommend_soil_crops(payload: SoilRecommendationRequest) -> SoilRecommendati
         score = 2 if row["suitability_status"] == "suitable" else 1
         if row["common_name"] == SOIL_PRIMARY_CROP[payload.soil_type or "unknown"]:
             score += 10
+        model_probability = model_predictions.get(row["common_name"], 0.0)
+        if model_probability:
+            score += max(1, round(model_probability * 6))
         soil_matches: bool | None = None
         if payload.soil_type not in (None, "unknown"):
             soil_matches = _soil_category_matches(payload.soil_type, row["profile_soil"])
@@ -3984,12 +4108,34 @@ def recommend_soil_crops(payload: SoilRecommendationRequest) -> SoilRecommendati
             elif payload.soil_ph is not None:
                 details.append(f"profile pH range is {row['soil_ph_min']}-{row['soil_ph_max']}")
             reason = "; ".join(details) + "."
+        if model_probability:
+            reason = (
+                f"{reason[:-1]} Local classifier raw score: {model_probability:.0%}; "
+                "not calibrated and not independently validated for Kerala."
+            )
         ranked.append(
             (score, CropMatch(crop=row["common_name"], fit_level=fit_level, reason=reason))
         )
 
     ranked.sort(key=lambda item: (-item[0], item[1].crop.casefold()))
     crop_matches = [match for _, match in ranked[:5]]
+    if model_name == "catalogue_only":
+        uncertainty = "high"
+    elif model_confidence is not None and model_confidence >= 0.45 and missing_evidence <= 2:
+        uncertainty = "moderate"
+    else:
+        uncertainty = "high"
+    evidence_sources = [
+        "Recorded Kerala district crop associations",
+        "Existing crop-profile soil and pH ranges",
+    ]
+    if model_name != "catalogue_only":
+        evidence_sources.append(f"Local trained crop recommendation artifact ({model_name})")
+        evidence_sources.append("General crop dataset; Kerala transfer has not been independently validated")
+    if payload.temperature_c is not None or payload.humidity_percent is not None or payload.rainfall_mm is not None:
+        evidence_sources.append("Available live or cached weather values")
+    if payload.nitrogen is not None or payload.phosphorus is not None or payload.potassium is not None:
+        evidence_sources.append("Manually entered or card-reviewed soil parameters")
     area_parts = [
         part
         for part in (payload.panchayath, payload.block_name, district)
@@ -4003,6 +4149,10 @@ def recommend_soil_crops(payload: SoilRecommendationRequest) -> SoilRecommendati
             "മണ്ണ് വിവരണവും pH പരിധിയും മാത്രമാണ് ഉപയോഗിച്ചത്; പഞ്ചായത്ത് തല മണ്ണ് ലാബ് വിവരങ്ങൾ ലഭ്യമല്ല. "
             f"മണ്ണ് പരിശോധനയും കൃത്യമായ നിർദ്ദേശങ്ങളും {local_advisor}-നോട് ഉറപ്പാക്കുക."
         )
+        if model_name != "catalogue_only":
+            recommendation_note += f" പ്രാദേശിക മോഡൽ അനിശ്ചിതത്വം: {uncertainty}; ഫീൽഡ് പരിശോധന ആവശ്യമാണ്."
+        else:
+            recommendation_note += " മണ്ണ്/കാലാവസ്ഥ പാരാമീറ്ററുകൾ അപര്യാപ്തമായതിനാൽ ലോക്കൽ ML സ്കോർ ലഭ്യമല്ല."
         if payload.soil_ph is not None and payload.soil_ph < 5.5:
             recommendation_note += (
                 " നൽകിയ pH 5.5-ൽ താഴെയാണ്; അമ്ലത്വവും ചുണ്ണാമ്പിന്റെ ആവശ്യകതയും അളവും മണ്ണ് പരിശോധനയിലൂടെ "
@@ -4021,6 +4171,10 @@ def recommend_soil_crops(payload: SoilRecommendationRequest) -> SoilRecommendati
             "crop-profile soil descriptions and pH ranges only; no Panchayath-level soil-lab data is used. "
             f"Confirm the soil test and exact advice with {local_advisor}."
         )
+        if model_name != "catalogue_only":
+            recommendation_note += f" Local model signal: {uncertainty}. The training data has not been independently validated for Kerala, so field verification is required."
+        else:
+            recommendation_note += " Soil/weather parameters are incomplete, so no local ML score was used."
         if payload.soil_ph is not None and payload.soil_ph < 5.5:
             recommendation_note += (
                 " The entered pH is acidic (<5.5); do not apply lime without a soil test confirming whether "
@@ -4033,6 +4187,10 @@ def recommend_soil_crops(payload: SoilRecommendationRequest) -> SoilRecommendati
         recommended_crops=[match.crop for match in crop_matches],
         recommendation_note=recommendation_note,
         crop_matches=crop_matches,
+        model_name=model_name,
+        confidence=round(model_confidence, 4) if model_confidence is not None else None,
+        uncertainty=uncertainty,
+        evidence_sources=evidence_sources,
     )
 
 
@@ -4060,7 +4218,7 @@ async def diagnose_crop(
         raise HTTPException(status_code=400, detail="The uploaded file is not a readable leaf image.") from error
 
     settings = get_settings()
-    api_key = (settings.gemini_api_key or "").strip()
+    api_key = (settings.gemini_api_key or "").strip() if getattr(settings, "gemini_api_enabled", False) else ""
     if api_key:
         try:
             normalized_bytes = _rgb_image_bytes(rgb_image, file.content_type)

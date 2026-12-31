@@ -9,10 +9,11 @@ import type {
   DistrictCropAssociation,
 } from "../api";
 import { api } from "../api";
+import { Check } from "lucide-react";
 
 function VerificationBadge({ status }: { status: string }) {
   const label = status === "verified" ? "Verified" : status === "rejected" ? "Rejected" : "Pending verification";
-  return <span className={`verification-badge verification-${status}`}>{label}</span>;
+  return <span className={`verification-badge verification-${status}`}>{status === "verified" && <Check size={12} aria-hidden="true" />}{label}</span>;
 }
 
 function SourceReferences({ sources }: { sources: AgriculturalSource[] }) {

@@ -244,6 +244,7 @@ def _mock_soil_genai(monkeypatch, parsed_result):
         "get_settings",
         lambda: SimpleNamespace(
             gemini_api_key="test-soil-key",
+            gemini_api_enabled=True,
             gemini_timeout_seconds=10.0,
             gemini_vision_model="gemini-3.5-flash-lite",
         ),
@@ -349,7 +350,7 @@ def test_soil_analysis_gemini_failure_is_sanitized_and_non_blocking(monkeypatch,
     monkeypatch.setattr(
         farmer_workspace,
         "get_settings",
-        lambda: SimpleNamespace(gemini_api_key=secret),
+        lambda: SimpleNamespace(gemini_api_key=secret, gemini_api_enabled=True),
     )
 
     def fail_analysis(*_args):
@@ -652,11 +653,41 @@ def test_market_rates_are_labelled_when_using_local_reference_data(tmp_path, mon
 
     assert response.status_code == 200
     result = response.json()
-    assert result["rate_label"] == "Cached reference rate"
+    assert result["rate_label"] == "Illustrative reference rate (not live)"
+    assert result["last_updated"] is None
+    assert result["source_url"] is None
     assert "not today's verified mandi quotes" in result["notice"]
     assert {record["crop"] for record in result["records"]} == set(farmer_workspace.CROPS)
     assert all(record["trend"] == "unknown" for record in result["records"])
     assert all(round(record["rate_per_kg"] * 100) == record["rate_per_quintal"] for record in result["records"])
+
+
+def test_expired_local_market_cache_drops_generated_source_date_and_url(tmp_path, monkeypatch):
+    monkeypatch.setattr(farmer_workspace, "WORKSPACE_DB", tmp_path / "farmer.sqlite3")
+    farmer_workspace.initialize_workspace()
+    legacy = farmer_workspace._market_fallback("Idukki")
+    legacy["source_url"] = "https://agmarknet.gov.in/"
+    legacy["last_updated"] = datetime.now(timezone.utc).isoformat()
+    legacy["rate_label"] = "Cached reference rate"
+    legacy["records"] = [
+        {**record, "last_updated": legacy["last_updated"], "rate_label": "Cached reference rate"}
+        for record in legacy["records"]
+    ]
+    farmer_workspace._write_cache("market-rates:Idukki", legacy, timedelta(seconds=-1))
+    monkeypatch.setattr(
+        farmer_workspace,
+        "_official_market_rates",
+        lambda _district: (_ for _ in ()).throw(RuntimeError("feed unavailable")),
+    )
+
+    response = TestClient(app).get("/api/market-rates?district=Idukki")
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["rate_label"] == "Illustrative reference rate (not live)"
+    assert result["last_updated"] is None
+    assert result["source_url"] is None
+    assert all(record["last_updated"] is None for record in result["records"])
 
 
 def test_diagnose_explicitly_falls_back_when_local_model_weights_are_missing(monkeypatch):
@@ -874,7 +905,7 @@ def test_local_farmer_registration_and_admin_only_crop_management(tmp_path, monk
 
     rates = client.get("/api/market-rates?district=Ernakulam")
     assert rates.status_code == 200
-    assert rates.json()["rate_label"] == "Cached reference rate"
+    assert rates.json()["rate_label"] == "Illustrative reference rate (not live)"
 
     assert client.delete(
         f"/api/admin/crops/{crop_id}", headers={"Authorization": f"Bearer {admin_token}"}
@@ -1043,6 +1074,7 @@ def test_local_ai_endpoints_accept_malayalam_and_keep_english_default(tmp_path, 
             local_demo_mode=False,
             public_demo_mode=False,
             gemini_api_key="test-key",
+            gemini_api_enabled=True,
         ),
     )
     generation_languages = []
@@ -1249,6 +1281,7 @@ def test_local_research_uses_concise_gemini_answer_and_falls_back_on_failure(
             local_demo_mode=False,
             public_demo_mode=False,
             gemini_api_key="test-key",
+            gemini_api_enabled=True,
             gemini_timeout_seconds=12.5,
         ),
     )

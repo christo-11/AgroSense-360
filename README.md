@@ -23,7 +23,13 @@ The browser application calls the FastAPI REST API at `http://127.0.0.1:8000`. L
 
 ## Screenshots
 
-No reviewed project screenshots are currently included. Add screenshots here only after checking that they contain no credentials, private farmer information, or real farm boundaries.
+Reviewed local-demo captures are in [`docs/screenshots/`](./docs/screenshots/). The selected views are 3840×2400 and show non-identifying sample plots; market cards are clearly labelled with their provenance and source-date limitations, and the data-status view exposes no credential values.
+
+- [Farmer dashboard](./docs/screenshots/01-dashboard.png)
+- [Interactive schematic Digital Twin](./docs/screenshots/02-digital-twin.png)
+- [Local Copilot answer with KAU source citation](./docs/screenshots/05-ai-copilot.png)
+- [Crop recommendations](./docs/screenshots/09-crop-recommendations.png)
+- [Soil analysis workflow (review required)](./docs/screenshots/08-soil-analysis-form.png)
 
 Project guides:
 
@@ -39,20 +45,23 @@ Project guides:
 - Responsive React/TypeScript dashboard, light/dark theme, reduced-motion support, navigation, source status, and an interactive Three.js schematic with selectable illustrative plots.
 - Local-first farmer workspace with a 16-plot 3D field, crop/date/area/row records persisted in `.agrosense/farmer_workspace.sqlite3`, and click-to-add/remove controls.
 - Live Open-Meteo current conditions and five-day forecast with district selection, durable last-reading cache, indicative crop health scores, and contextual weather alerts. If no reading is cached while offline, the interface reports unavailable values rather than inventing weather.
-- Nearby Kerala market comparison for six crops, with ₹/kg and ₹/quintal rates. An authorized data.gov.in feed can replace the local reference dataset; fallback prices are explicitly labelled as reference rates, not current market quotes.
+- Nearby Kerala market comparison for six crops, with ₹/kg and ₹/quintal rates. An authorized data.gov.in feed can replace the local reference dataset; locally generated fallback rates are explicitly labelled illustrative and non-live, with no source URL or source date; the official Kerala Ecostat portal is linked only for manual verification.
 - SQLite-backed crop catalogue for all 14 Kerala districts, searchable and category-filterable, with source-attributed agronomic reference profiles and district associations explicitly marked as under review for field suitability.
 - Local admin/farmer registration and sign-in using Argon2 password hashes and JWTs. Local admins can review accounts and planted plot counts and add, edit or remove catalogue crops; demo accounts and three demo plots seed only when `LOCAL_DEMO_MODE=true`.
 - Camera/upload leaf scanner that uses a cached local MobileNetV2 PlantVillage classifier when its optional dependencies and weights are installed; otherwise it explicitly reports colour-pattern fallback. Results are screening suggestions, not a confirmed diagnosis.
 - Local AI Copilot answers crop, district, weather, plot-health, and market questions from SQLite records and reports the sources used; it does not require Ollama or a sign-in.
+- Gemini Vision requests for Soil Health Cards and leaf screening are disabled in this build because the current Gemini API terms prohibit use in applications directed towards or likely to be accessed by people under 18. Local fallbacks remain available where supported; a bare soil photo never yields numeric soil measurements. The crop recommender combines the existing crop artifact (when all seven model inputs are available) with Kerala district associations, crop-profile pH/soil ranges, selected soil type, and available weather. It reports high/moderate uncertainty and explains the evidence; the general crop dataset is not independently validated for Kerala.
+- Five existing local joblib artifacts are catalogued in model status. The crop artifact is used for recommendations; soil, yield and risk artifacts require feature sets this farmer workflow does not currently collect. The market artifact ends in 2025 and is not substituted for the existing live market API or shown as a current forecast.
+- The 3D field and dashboard twin use lightweight Three.js terrain, crop models, plot selection, health overlays and responsive controls; the scene remains schematic and does not represent real surveyed terrain.
 - Local Research Assistant searches the SQLite crop references and user-uploaded `.txt`, `.md`, and selectable-text `.pdf` files, returning excerpt citations. Upload, list, search, ask, and delete use the same local SQLite workspace.
 - FastAPI service with account registration/sign-in, short-lived JWT access tokens, owner-scoped farm and plot CRUD, database readiness, and a farm/plot dashboard summary.
 - A server-allowlisted admin overview for account, farm, catalogue, evidence, integration, and model status. Admin accounts are bootstrapped/reset through a one-time CLI and must change the temporary password before private access.
-- Authenticated NASA POWER daily-history queries with bounded caching, explicit gridded-estimate labels, and source attribution. Open-Meteo current conditions, hourly forecasts, and seven-day summaries are available only for qualifying non-commercial use and retain CC BY 4.0 attribution.
+- Authenticated NASA POWER daily-history queries with bounded caching, explicit gridded-estimate labels, and source attribution. Open-Meteo current conditions, hourly forecasts, and seven-day summaries are enabled locally for qualifying non-commercial use and retain CC BY 4.0 attribution.
 - A protected AGMARKNET/data.gov.in daily market-price adapter with crop and Kerala district filters, bounded caching, source dates, and no fabricated values. It remains disabled until an API key is configured and the resource-specific reuse terms are confirmed.
 - Private local document upload (PDF/Markdown/text), text extraction, chunked lexical retrieval and cited excerpts; Ollama is optional and never downloaded automatically.
 - A user-supplied CSV regression/classification workflow for numeric yield targets or categorical suitability/recommendation labels, with group/time holdouts, measured evaluation metrics, per-account model persistence and prediction history. No model or accuracy result is included until the researcher supplies eligible labeled data.
 - PostgreSQL/PostGIS model and initial Alembic migration.
-- Approval-gated training entry points for soil and crop-image tasks. ERA5-Land archives are recorded as historically acquired, but that does not authorize their use; no dataset is cleared for model training and no model has been trained or validated.
+- Approval-gated training scripts remain available as separate research tools. Existing artifacts are reused without startup training; application setup and inference do not download datasets or ERA5-Land archives.
 - Offline app-shell caching. API responses and farm data are not stored by the service worker.
 - Dockerfiles and Compose deployment for the frontend, API, and PostGIS.
 
@@ -65,6 +74,8 @@ The digital twin is a **schematic scene**, not a farm survey, satellite image, o
 ## Real-data discovery
 
 See the [agricultural dataset inventory](./DATASET_INVENTORY.md) and [research data/licence inventory](./RESEARCH_DATA_AND_DEPENDENCY_INVENTORY.md) for source, access, licensing, and quality records. Setup does not download datasets. Existing ERA5-Land archives are excluded and are not read by the research modules.
+
+The five existing machine-learning joblib artifacts are retained and reported individually. Only the crop recommendation artifact currently has a supported farmer-workflow input contract; it is used for indicative ranking, never as a calibrated probability or a stand-alone agronomic decision. The other artifacts are not invoked with fabricated or incomplete inputs. No model is retrained during application startup or regular inference.
 
 ## Run locally
 
@@ -109,7 +120,7 @@ The example `.env` enables `LOCAL_DEMO_MODE=true` and seeds these local-only acc
 
 Use the sign-in button to enter either account; new registrations are farmer-only. The local JWT signing secret is randomly generated and persisted in SQLite when `JWT_SECRET` is blank. These demo credentials are for loopback development only: do not expose the API or Vite server to an untrusted network. For any non-local deployment, set `LOCAL_DEMO_MODE=false`, remove demo accounts from the local database, and configure a private `JWT_SECRET` of at least 32 characters. To disable the local farmer UI, set `VITE_LOCAL_FARMER_MODE=false` and restart Vite. Existing account-managed `/api/v1` features still require a configured PostgreSQL/PostGIS database and valid JWT secret.
 
-Install the optional lightweight research set from `backend/requirements-research.txt` to train models; it excludes PyTorch and XGBoost.
+No dataset download, model training, or optional research dependency installation is needed for the local farmer workspace. Existing dependencies and artifacts are reused. Run the current frontend tests with `npm.cmd test` and the backend suite with `Push-Location backend; ..\.venv\Scripts\python.exe -m pytest; Pop-Location`.
 
 ```powershell
 if (-not (Test-Path .env)) {
@@ -194,11 +205,11 @@ The local Research Assistant uses `GET /api/research/docs`, `POST /api/research/
 
 Weather is shown on each saved plot; farmers do not enter coordinates or weather parameters. Select the plot location through the browser's location permission. Current conditions, hourly forecasts, and daily seven-day summaries use Open-Meteo model estimates only when `OPEN_METEO_NONCOMMERCIAL_ENABLED=true` is enabled for qualifying non-commercial use; they are not direct station observations and include CC BY 4.0 attribution. Current and forecast data are cached in process (10 minutes). Optional date/time lookups use the official NASA POWER daily point API for historical estimates through two days ago, or the hourly Open-Meteo forecast for the next seven days. NASA values are gridded estimates, not station observations. The separate monthly climate research endpoint remains available through the API, but is no longer a farmer-facing navigation tab.
 
-Open-Meteo access is disabled by default. Enable `OPEN_METEO_NONCOMMERCIAL_ENABLED=true` only when the intended use qualifies under the [free API terms](https://open-meteo.com/en/terms); the free service is non-commercial and API data require CC BY 4.0 attribution. The setting is optional in local startup; do not enable it for commercial use. No API key or automatic model download is involved.
+Open-Meteo access is disabled by default. This local configuration has `OPEN_METEO_NONCOMMERCIAL_ENABLED=true`; keep it enabled only when the intended use qualifies under the [free API terms](https://open-meteo.com/en/terms); the free service is non-commercial and API data require CC BY 4.0 attribution. The setting is optional in local startup; do not enable it for commercial use. No API key or automatic model download is involved.
 
 Current and forecast condition descriptions are derived from Open-Meteo's WMO weather codes. Daily mean humidity is calculated from that day's hourly forecast estimates; all displayed weather remains model output, not a station observation.
 
-Market prices use the Government of India AGMARKNET daily mandi resource through the [data.gov.in API](https://www.data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi). Prices are daily reported records, not real-time quotes, and missing values are never estimated. Configure `AGMARKNET_API_KEY` on the API server and set `AGMARKNET_REUSE_CONFIRMED=true` only after verifying the resource-specific licence, attribution, intended-use terms, and reported price unit from the official resource page. The current project has no API key and the resource page was inaccessible during verification, so live prices are intentionally unavailable by default. The adapter displays the source's standard INR-per-quintal fields only after this explicit operator gate.
+Market prices target the Government of India AGMARKNET daily mandi resource through the [data.gov.in API](https://www.data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi). Prices are daily reported records, not real-time quotes, and missing values are never estimated. The official [catalog entry](https://www.data.gov.in/catalog/current-daily-price-various-commodities-various-markets-mandi) identifies AGMARKNET as the source and states that the resource is released under NDSAP; the [Government Open Data License](https://data.gov.in/Godl) requires attribution and includes reuse conditions and exclusions. In the latest API check, the locally configured key returned national records and the documented fields (`state`, `district`, `market`, `commodity`, `variety`, `grade`, `arrival_date`, `min_price`, `max_price`, `modal_price`), but a Kerala-filtered request returned zero rows. The API field metadata did not identify the price unit. Therefore `AGMARKNET_REUSE_CONFIRMED` remains false, the live adapter stays disabled, and the UI continues to show illustrative local reference rates without a claimed source date or source URL. The official [Kerala Ecostat Market Intelligence dashboard](https://ecostat.kerala.gov.in/mi-prices-dashboard) is linked for manual checking only; no documented dataset API or dataset-specific reuse permission was found, so its data are not integrated. Recheck Kerala coverage and the source-reported unit before enabling live display.
 
 Install the research dependencies and start the backend from PowerShell:
 

@@ -3,6 +3,8 @@ import json
 import zipfile
 from pathlib import Path
 
+import pytest
+
 
 def _write_temporary_provenance(tmp_path, monkeypatch):
     repository_root = Path(__file__).resolve().parents[2]
@@ -22,7 +24,7 @@ def _write_temporary_provenance(tmp_path, monkeypatch):
     )
 
     raw_dir = tmp_path / "data" / "raw"
-    raw_dir.mkdir(parents=True)
+    raw_dir.mkdir(parents=True, exist_ok=True)
     sizes = []
     for request, quality_archive in zip(manifest["requests"], quality["archives"]):
         archive_path = raw_dir / request["filename"]
@@ -73,7 +75,7 @@ def _write_temporary_provenance(tmp_path, monkeypatch):
     )
 
     metadata_dir = tmp_path / "metadata"
-    metadata_dir.mkdir()
+    metadata_dir.mkdir(exist_ok=True)
     for filename, value in (
         ("source_inventory.json", inventory),
         ("era5_land_download_manifest.json", manifest),
@@ -85,6 +87,12 @@ def _write_temporary_provenance(tmp_path, monkeypatch):
     monkeypatch.setattr("app.data_intelligence.METADATA_DIR", metadata_dir)
     monkeypatch.setattr("app.data_intelligence.PROJECT_ROOT", tmp_path)
     return inventory, manifest, quality, raw_dir
+
+
+@pytest.fixture(autouse=True)
+def verified_era5_test_archives(tmp_path, monkeypatch):
+    """Supply small synthetic reconciliation archives for data-governance tests."""
+    _write_temporary_provenance(tmp_path, monkeypatch)
 
 
 def test_dataset_inventory_uses_paged_whitelisted_metadata(client):

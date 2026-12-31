@@ -99,6 +99,9 @@ function FieldPanel({
   const [panchayath, setPanchayath] = useState("");
   const [soilType, setSoilType] = useState<SoilType | "">("");
   const [soilPh, setSoilPh] = useState("");
+  const [soilNitrogen, setSoilNitrogen] = useState("");
+  const [soilPhosphorus, setSoilPhosphorus] = useState("");
+  const [soilPotassium, setSoilPotassium] = useState("");
   const [soilRecommendation, setSoilRecommendation] = useState<Awaited<ReturnType<typeof api.recommendSoilCrops>> | null>(null);
   const [soilRecommendationLoading, setSoilRecommendationLoading] = useState(false);
   const [soilRecommendationError, setSoilRecommendationError] = useState("");
@@ -145,6 +148,12 @@ function FieldPanel({
         panchayath: panchayath.trim() || null,
         soil_type: soilType || null,
         soil_ph: enteredPh !== null && Number.isFinite(enteredPh) ? enteredPh : null,
+        nitrogen: soilNitrogen.trim() ? Number(soilNitrogen) : null,
+        phosphorus: soilPhosphorus.trim() ? Number(soilPhosphorus) : null,
+        potassium: soilPotassium.trim() ? Number(soilPotassium) : null,
+        temperature_c: weather?.current.temperature_c ?? null,
+        humidity_percent: weather?.current.humidity_percent ?? null,
+        rainfall_mm: weather?.current.rainfall_mm ?? null,
         language,
       }).then((result) => {
         if (recommendationRequestId.current === requestId) {
@@ -169,7 +178,7 @@ function FieldPanel({
       });
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [blockName, crops, language, panchayath, plotDistrict, selectedSlot, soilPh, soilRecommendationRefresh, soilType, t]);
+  }, [blockName, crops, language, panchayath, plotDistrict, selectedSlot, soilNitrogen, soilPh, soilPhosphorus, soilPotassium, soilRecommendationRefresh, soilType, t, weather]);
 
   async function savePlot(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -237,6 +246,9 @@ function FieldPanel({
     setSoilAnalysisError("");
     setSoilType("");
     setSoilPh("");
+    setSoilNitrogen("");
+    setSoilPhosphorus("");
+    setSoilPotassium("");
     setSoilNotes("");
   }
 
@@ -400,6 +412,8 @@ function FieldPanel({
                             className={`farmer-crop-chip farmer-crop-chip-${match.fit_level}${crop === match.crop ? " farmer-crop-chip-selected" : ""}`}
                             type="button"
                             key={match.crop}
+                            title={match.reason}
+                            aria-label={`${match.crop}. ${match.reason}`}
                             onClick={() => setCrop(match.crop)}
                           >
                             <span>{match.crop}</span>
@@ -408,6 +422,13 @@ function FieldPanel({
                         ))}
                       </div>
                       <p className="farmer-recommendation-note">{soilRecommendation.recommendation_note}</p>
+                      <div className={`farmer-model-confidence farmer-model-${soilRecommendation.uncertainty}`}>
+                        <strong>Model signal: {soilRecommendation.uncertainty}</strong>
+                        {soilRecommendation.confidence !== null && (
+                          <span title="Raw classifier score; not calibrated probability">Score {Math.round(soilRecommendation.confidence * 100)}%</span>
+                        )}
+                      </div>
+                      <p className="farmer-soil-hint">{soilRecommendation.evidence_sources.join(" · ")}</p>
                     </>
                   ) : null}
                 </div>
@@ -460,6 +481,17 @@ function FieldPanel({
                 />
                 <small className="farmer-soil-hint">{t("soilTypeHelp")}</small>
               </label>
+              <div className="farmer-form-inline farmer-nutrient-row">
+                <label>N
+                  <input type="number" min="0" max="300" step="1" value={soilNitrogen} onChange={(event) => setSoilNitrogen(event.target.value)} placeholder="N" />
+                </label>
+                <label>P
+                  <input type="number" min="0" max="300" step="1" value={soilPhosphorus} onChange={(event) => setSoilPhosphorus(event.target.value)} placeholder="P" />
+                </label>
+                <label>K
+                  <input type="number" min="0" max="300" step="1" value={soilPotassium} onChange={(event) => setSoilPotassium(event.target.value)} placeholder="K" />
+                </label>
+              </div>
               <label>{t("extractedNutrientNotes")}
                 <textarea
                   rows={3}
@@ -746,7 +778,7 @@ function MarketPanel({ district }: { district: string }) {
       </div>
       {result && (
         <>
-          <p className="farmer-updated">{result.rate_label} · {district} · Last updated {new Date(result.last_updated).toLocaleString()}</p>
+          <p className="farmer-updated">{result.rate_label} · {district}{result.last_updated ? ` · Last updated ${new Date(result.last_updated).toLocaleString()}` : " · No source date"}</p>
           <div className="farmer-table-wrap">
             <table className="farmer-market-table">
               <thead><tr><th>{t("crop")}</th><th>{t("market")}</th><th>{t("pricePerKg")}</th><th>{t("pricePerQuintal")}</th><th>{t("trend")}</th></tr></thead>
@@ -769,7 +801,7 @@ function MarketPanel({ district }: { district: string }) {
               </tbody>
             </table>
           </div>
-          <p className="farmer-screening-note">{result.notice} <a href={result.source_url} target="_blank" rel="noreferrer">Check market source</a></p>
+          <p className="farmer-screening-note">{result.notice} {result.source_url ? <a href={result.source_url} target="_blank" rel="noreferrer">Check market source</a> : <a href="https://ecostat.kerala.gov.in/mi-prices-dashboard" target="_blank" rel="noreferrer">Open Kerala Ecostat for manual price checking</a>}</p>
         </>
       )}
       {loading && !result && <p className="farmer-state" role="status"><LoaderCircle className="farmer-spin" size={15} /> {t("loadingDistrictPrices")}</p>}

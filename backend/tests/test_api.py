@@ -40,8 +40,12 @@ def login(client, email="farmer@example.com"):
 def test_health_authentication_and_openapi(client, test_email, test_emails):
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/health/database").json() == {"status": "ok", "database": "connected"}
-    assert client.get("/api/v1/status").json()["database"] == "connected"
-    assert client.get("/api/v1/status").json()["public_demo_mode"] is False
+    status = client.get("/api/v1/status").json()
+    assert status["database"] == "connected"
+    assert status["public_demo_mode"] is False
+    assert status["models"]["copilot"]["status"] == "ready"
+    assert "Local SQLite retrieval" in status["models"]["copilot"]["detail"]
+    assert "not wired to the farmer-facing inference workflow" in status["models"]["yield_prediction"]["detail"]
     assert client.get("/api/v1/farms").status_code == 401
     assert client.get("/api/v1/dashboard/summary").status_code == 401
 
